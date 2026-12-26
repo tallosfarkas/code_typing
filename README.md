@@ -39,7 +39,7 @@ If you pass **From memory** without looking, the earlier steps are ticked off to
 
 The **finger guide** shows which finger to use, and which one holds Shift. By default it helps with keys you don't know yet, and after that only when you slip or pause. [LEARN.md](LEARN.md) explains why.
 
-Progress is saved in your browser, so keep to the same browser and port.
+Your progress is saved after every keystroke and answer, to `progress.json` in this folder (Git ignores it). Back that file up to keep your progress, or copy it to another computer. If you open the app in a different browser, it still picks up where you left off.
 
 The app only listens on your own computer. It runs the code you type with your normal user rights, just as `python file.py` would.
 
