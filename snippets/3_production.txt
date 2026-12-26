@@ -1,0 +1,226 @@
+=== frozen-dataclass | Validated config
+prompt: An immutable BacktestConfig with window: int and cost_bps: float = 10.0. A window below 2 raises ValueError.
+r: a list plus stopifnot(), but typed and read-only
+--- code
+from dataclasses import dataclass
+
+«@dataclass(frozen=True)»
+class BacktestConfig:
+    window: int
+    cost_bps: float = 10.0
+
+    def «__post_init__(self)» -> None:
+        if self.window < 2:
+            raise ValueError(f"window must be >= 2, got {self.window}")
+--- tests
+from dataclasses import FrozenInstanceError
+c = BacktestConfig(window=21)
+assert c.cost_bps == 10.0 and c == BacktestConfig(21, 10.0)
+for action, err in [(lambda: BacktestConfig(1), ValueError), (lambda: setattr(c, "window", 5), FrozenInstanceError)]:
+    try:
+        action()
+    except err:
+        pass
+    else:
+        raise AssertionError(f"expected {err.__name__}")
+
+=== validate-frame | Check columns early
+prompt: Raise ValueError naming the missing columns, in sorted order. Return None if all required columns exist.
+r: stopifnot(all(required %in% names(df)))
+--- code
+def require_columns(df: pd.DataFrame, required: set[str]) -> None:
+    missing = «required - set(df.columns)»
+    if missing:
+        raise ValueError(f"missing columns: «{sorted(missing)}»")
+--- tests
+df = pd.DataFrame({"a": [1], "b": [2]})
+assert require_columns(df, {"a"}) is None
+try:
+    require_columns(df, {"a", "z", "c"})
+except ValueError as e:
+    assert "['c', 'z']" in str(e), str(e)
+else:
+    raise AssertionError("missing columns should raise ValueError")
+
+=== pytest-parametrize | Parametrised test
+prompt: Write to_bps(x), which turns a decimal into basis points, and test_to_bps(x, expected) parametrised over at least three cases.
+r: testthat::test_that() with a loop over cases
+--- code
+import pytest
+
+def to_bps(x: float) -> float:
+    return «x * 1e4»
+
+«@pytest.mark.parametrize»(
+    "x, expected",
+    [(0.01, 100.0), (0.0, 0.0), (-0.0005, -5.0)],
+)
+def test_to_bps(x: float, expected: float) -> None:
+    assert to_bps(x) == «pytest.approx(expected)»
+--- tests
+assert np.isclose(to_bps(0.0123), 123)
+mark = test_to_bps.pytestmark[0]
+assert mark.name == "parametrize" and len(mark.args[1]) >= 3
+for case in mark.args[1]:
+    test_to_bps(*case)
+try:
+    test_to_bps(0.01, 999)
+except AssertionError:
+    pass
+else:
+    raise AssertionError("the test should fail on a wrong expected value")
+
+=== pytest-raises | Test that an error is raised
+prompt: Write safe_div(a, b), which raises ValueError("b is zero") when b is 0, and test_safe_div_zero, which checks the error and its message.
+r: expect_error(safe_div(1, 0), "b is zero")
+--- code
+import pytest
+
+def safe_div(a: float, b: float) -> float:
+    if b == 0:
+        «raise ValueError("b is zero")»
+    return a / b
+
+def test_safe_div_zero() -> None:
+    with «pytest.raises(ValueError, match="b is zero")»:
+        safe_div(1.0, 0.0)
+--- tests
+assert safe_div(6, 3) == 2
+test_safe_div_zero()
+_real = safe_div
+safe_div = lambda a, b: 0.0
+try:
+    test_safe_div_zero()
+except BaseException:
+    pass
+else:
+    raise AssertionError("the test should fail when no error is raised")
+def safe_div(a, b):
+    raise ValueError("something else")
+try:
+    test_safe_div_zero()
+except BaseException:
+    pass
+else:
+    raise AssertionError("the test should also check the message")
+
+=== logging | Log instead of print
+prompt: Drop rows with a missing ret. If any were dropped, log a warning with the count through a module-level logger called log.
+r: logger::log_warn("dropped {n} rows")
+--- code
+import logging
+
+log = «logging.getLogger(__name__)»
+
+def drop_missing(df: pd.DataFrame) -> pd.DataFrame:
+    clean = df.«dropna(subset=["ret"])»
+    dropped = len(df) - len(clean)
+    if dropped:
+        «log.warning("dropped %d rows", dropped)»
+    return clean
+--- tests
+records = []
+class Grab(logging.Handler):
+    def emit(self, record):
+        records.append(record)
+log.addHandler(Grab())
+log.propagate = False
+df = pd.DataFrame({"ret": [1.0, np.nan, 2.0], "x": [np.nan, 1, 1]})
+assert len(drop_missing(df)) == 2
+assert len(records) == 1 and records[0].levelname == "WARNING" and "1" in records[0].getMessage()
+drop_missing(df.iloc[[0]])
+assert len(records) == 1, "no log when nothing was dropped"
+
+=== read-folder | Load a folder of CSVs
+prompt: Read every .csv in a folder in name order, parse the date column, and stack them with a fresh index. Raise FileNotFoundError if there are none.
+r: list.files(folder, "\\.csv$", full.names = TRUE) |> purrr::map(read_csv) |> list_rbind()
+--- code
+from pathlib import Path
+
+def load_folder(folder: Path) -> pd.DataFrame:
+    paths = «sorted(folder.glob("*.csv"))»
+    if not paths:
+        raise FileNotFoundError(f"no CSV files in {folder}")
+    frames = [pd.read_csv(p, «parse_dates=["date"]») for p in paths]
+    return pd.concat(frames, «ignore_index=True»)
+--- tests
+import tempfile
+with tempfile.TemporaryDirectory() as t:
+    t = Path(t)
+    try:
+        load_folder(t)
+    except FileNotFoundError:
+        pass
+    else:
+        raise AssertionError("an empty folder should raise FileNotFoundError")
+    (t / "b.csv").write_text("date,x\n2026-01-02,2\n")
+    (t / "a.csv").write_text("date,x\n2026-01-01,1\n")
+    (t / "c.txt").write_text("ignore me")
+    out = load_folder(t)
+assert out["x"].tolist() == [1, 2] and out.index.tolist() == [0, 1]
+assert pd.api.types.is_datetime64_any_dtype(out["date"])
+
+=== retry | Retry decorator
+prompt: A decorator retry(times) that calls the function up to times times on ConnectionError, then lets the last error through. Other errors pass straight through. Keep the function's name.
+r: purrr::insistently(f, rate = rate_delay(max_times = times))
+--- code
+from functools import wraps
+
+def retry(times: int):
+    def decorate(func):
+        «@wraps(func)»
+        def wrapper(*args, **kwargs):
+            for attempt in range(times):
+                try:
+                    return «func(*args, **kwargs)»
+                except «ConnectionError»:
+                    if «attempt == times - 1»:
+                        raise
+        return wrapper
+    return decorate
+--- tests
+calls = []
+@retry(3)
+def flaky(ok_at, err=ConnectionError):
+    calls.append(1)
+    if len(calls) < ok_at:
+        raise err("down")
+    return "ok"
+assert flaky(3) == "ok" and len(calls) == 3
+assert flaky.__name__ == "flaky"
+for err, expected in [(ConnectionError, 3), (KeyError, 1)]:
+    calls.clear()
+    try:
+        flaky(99, err=err)
+    except err:
+        assert len(calls) == expected
+    else:
+        raise AssertionError(f"{err.__name__} should get through")
+
+=== context-manager | Timing context manager
+prompt: A context manager timer(label, results) that stores the elapsed seconds in results[label], even if the block raises.
+r: tictoc::tic(); ...; toc() with on.exit()
+--- code
+import time
+from contextlib import contextmanager
+
+«@contextmanager»
+def timer(label: str, results: dict[str, float]):
+    start = «time.perf_counter()»
+    try:
+        «yield»
+    finally:
+        results[label] = time.perf_counter() - start
+--- tests
+res = {}
+with timer("a", res):
+    time.sleep(0.01)
+assert 0.005 < res["a"] < 5
+try:
+    with timer("b", res):
+        raise KeyError("x")
+except KeyError:
+    pass
+else:
+    raise AssertionError("errors must not be swallowed")
+assert "b" in res

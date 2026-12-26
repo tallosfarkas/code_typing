@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quant Python typing</title>
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#f7f8f7, #151a19); --panel: light-dark(#fff, #1d2423); --ink: light-dark(#1b2422, #e3e9e7);
+  --dim: light-dark(#5d6b67, #93a19d); --line: light-dark(#d9dfdc, #303a38); --accent: light-dark(#0b6b57, #5cc9ad);
+  --on-accent: light-dark(#fff, #10201c); --bad: light-dark(#b3261e, #ff8f85); --bad-bg: light-dark(#fbdcd9, #5a2521); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; display: grid; grid-template-columns: 270px minmax(0, 1fr); min-height: 100vh; }
+nav { border-right: 1px solid var(--line); padding: 16px 12px; height: 100vh; overflow-y: auto; position: sticky; top: 0; }
+main { padding: 24px 32px 60px; max-width: 980px; width: 100%; }
+h1 { font-size: 16px; margin: 0 8px 12px; } h2 { font-size: 22px; margin: 0 0 6px; text-wrap: balance; }
+h3 { font-size: 13px; color: var(--dim); margin: 18px 8px 4px; font-weight: 600; } h3::first-letter { text-transform: uppercase; }
+button, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--accent); } :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button.main { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+select { width: 100%; }
+nav button.item { display: flex; justify-content: space-between; gap: 8px; width: 100%; text-align: left; border-color: transparent; background: none; padding: 4px 8px; }
+nav button.item[aria-current=true] { background: var(--panel); border-color: var(--line); font-weight: 600; }
+.dots { color: var(--accent); letter-spacing: 2px; white-space: nowrap; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 14px 0; }
+.tabs button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.dim { color: var(--dim); } p { margin: 6px 0; max-width: 72ch; }
+code, pre, textarea, input { font-family: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace; }
+code { overflow-wrap: anywhere; }
+.box { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px; font-size: 16px; line-height: 1.7; overflow-x: auto; }
+.box:focus-within { border-color: var(--accent); }
+pre { margin: 0; white-space: pre; font-size: inherit; tab-size: 4; }
+#copy span { color: var(--dim); } #copy span.done { color: var(--ink); } #copy span.slip { color: var(--bad); }
+#copy span.now { background: var(--accent); color: var(--on-accent); border-radius: 2px; } #copy span.now.wrong { background: var(--bad-bg); color: var(--bad); }
+#catch { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; resize: none; border: 0; cursor: text; font-size: 16px; }
+.box input { font-size: inherit; color: inherit; background: var(--bg); border: 0; border-bottom: 2px solid var(--accent); padding: 0 4px; }
+#editor { width: 100%; min-height: 320px; background: transparent; color: inherit; border: 0; outline: 0; resize: vertical; font-size: 16px; line-height: 1.6; white-space: pre; overflow-x: auto; display: block; }
+.out { margin-top: 14px; } .out pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.good { color: var(--accent); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; }
+kbd { font: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; }
+#hint { min-height: 28px; } table { border-collapse: collapse; } td, th { text-align: left; padding: 4px 18px 4px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) { body { display: block; } nav { height: auto; max-height: 40vh; position: static; border-right: 0; border-bottom: 1px solid var(--line); } main { padding: 18px 16px 40px; } }
+</style>
+</head>
+<body>
+<nav aria-label="Snippets">
+  <h1>Quant Python typing</h1>
+  <div class="row" style="margin:0 8px"><button class="main" id="next">Next up</button><button id="symbols">Symbols</button></div>
+  <div style="margin:12px 8px 0"><label class="dim" for="layout">Keyboard</label><br><select id="layout"></select></div>
+  <div id="list"></div>
+</nav>
+<main id="main"></main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+"use strict";
+const { token, snippets } = JSON.parse(document.getElementById("data").textContent);
+const $ = (id) => document.getElementById(id);
+const main = $("main");
+const STAGES = [["copy", "1 Copy"], ["fill", "2 Fill in"], ["recall", "3 From memory"]];
+const DAYS = [1, 3, 7, 14, 30], DAY = 864e5, TARGET = 95;
+
+// How to type each symbol. Keys left out sit unshifted or are layout-obvious.
+const digits = (mod, s) => Object.fromEntries([...s].map((c, i) => [c, `${mod}+${(i + 1) % 10}`]).filter(([c]) => c !== " "));
+const DE = { ...digits("Shift", `!"  %&/()=`), "$": "Shift+4", "?": "Shift+ß", "*": "Shift++", "'": "Shift+#", "_": "Shift+-", ":": "Shift+.", ";": "Shift+,", ">": "Shift+<" };
+const LAYOUTS = {
+  "": ["Choose layout…", {}],
+  deWin: ["German/Austrian (Windows, Linux)", { ...DE, "{": "AltGr+7", "[": "AltGr+8", "]": "AltGr+9", "}": "AltGr+0", "\\": "AltGr+ß", "@": "AltGr+Q", "~": "AltGr++", "|": "AltGr+<" }],
+  deMac: ["German/Austrian (Mac)", { ...DE, "[": "Option+5", "]": "Option+6", "|": "Option+7", "{": "Option+8", "}": "Option+9", "\\": "Option+Shift+7", "@": "Option+L", "~": "Option+N, then Space" }],
+  huWin: ["Hungarian (Windows)", { ...digits("Shift", `'"+!%/=()`), "?": "Shift+,", ":": "Shift+.", "_": "Shift+-", ";": "AltGr+,", ">": "AltGr+Y", "#": "AltGr+X", "&": "AltGr+C", "@": "AltGr+V", "{": "AltGr+B", "}": "AltGr+N", "[": "AltGr+F", "]": "AltGr+G", "\\": "AltGr+Q", "|": "AltGr+W", "$": "AltGr+É", "*": "AltGr+-", "<": "AltGr+Í", "~": "AltGr+1" }],
+  us: ["US QWERTY", { ...digits("Shift", "!@#$%^&*()"), "_": "Shift+-", "+": "Shift+=", "{": "Shift+[", "}": "Shift+]", "|": "Shift+\\", ":": "Shift+;", '"': "Shift+'", "<": "Shift+,", ">": "Shift+.", "?": "Shift+/", "~": "Shift+`" }],
+};
+const FRAGMENTS = ['df["ret"]', "x[1:-1]", "{k: v}", "f(*args, **kwargs)", "a != b", "(a >= 5) & (b > 0)", "~mask", "a | b", "x ** 2", "-> None:", "@dataclass", "d[-1]", 'f"{x:.2f}"', "i += 1", "__init__", "[[0, 1], [2, 3]]", "w @ r", "n % 2 == 0", "lambda x: x / 2", "# TODO", '{"a": [1, 2]}', "x <= 1e-6", "a_b = (c, d)", "df.loc[:, cols]", "'\\n'", "r'\\d+'", "total -= cost", "{*a, *b}", "dict[str, float]", "10 // 3", "y = a + b * x", "if x := f():"];
+
+const KEY = "quant-typing-v1";
+let store = { layout: "", stats: {}, chars: {} };
+try { store = { ...store, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* first visit or unreadable */ }
+const save = () => localStorage.setItem(KEY, JSON.stringify(store));
+const stat = (id) => store.stats[id] ??= {};
+const plain = (code) => code.replace(/«(.*?)»/g, "$1");
+let current = null, stage = "copy";
+
+function el(tag, props = {}, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k.includes("-") ? node.setAttribute(k, v) : (node[k] = v);
+  node.append(...kids);
+  return node;
+}
+
+function drawList() {
+  const list = $("list");
+  list.replaceChildren();
+  let topic = "";
+  for (const s of snippets) {
+    if (s.topic !== topic) list.append(el("h3", { textContent: topic = s.topic }));
+    const st = stat(s.id), due = st.due && st.due <= Date.now();
+    const dots = el("span", { className: "dots", textContent: STAGES.map(([k]) => (st[k] ? "●" : "○")).join("") });
+    list.append(el("button", { className: "item", "aria-current": String(s === current), title: due ? "Due for review" : "", onclick: () => open(s) },
+      el("span", { textContent: s.title + (due ? " (due)" : "") }), dots));
+  }
+}
+
+function open(s, wanted) {
+  const st = stat(s.id);
+  current = s;
+  stage = wanted ?? (STAGES.find(([k]) => !st[k])?.[0] || "recall");
+  drawList();
+  const tabs = el("div", { className: "row tabs" }, ...STAGES.map(([k, name]) =>
+    el("button", { textContent: name + (st[k] ? " ✓" : ""), "aria-pressed": String(k === stage), onclick: () => open(s, k) })));
+  main.replaceChildren(el("h2", { textContent: s.title }), el("p", { textContent: s.prompt }));
+  if (s.r) main.append(el("p", { className: "dim" }, "In R: ", el("code", { textContent: s.r })));
+  main.append(tabs);
+  ({ copy: () => typing(plain(s.code), (r) => copyDone(s, r)), fill: () => fill(s), recall: () => recall(s) })[stage]();
+}
+
+// ---------- typing ----------
+function typing(text, finished) {
+  const pre = el("pre", { id: "copy" });
+  const spans = [...text].map((c) => el("span", { textContent: c === "\n" ? "\n" : c }));
+  pre.append(...spans);
+  const input = el("textarea", { id: "catch", autocapitalize: "off", autocomplete: "off", spellcheck: false, "aria-label": "Type the code shown" });
+  const hint = el("div", { id: "hint", className: "dim" });
+  const live = el("div", { className: "dim" });
+  const out = el("div", { className: "out" });
+  main.append(el("div", { className: "box" }, pre, input), el("div", { className: "row" }, live, hint), out);
+  let pos = 0, typed = 0, slips = 0, start = 0, last = 0, wrong = false, over = false;
+
+  function show() {
+    spans.forEach((s, i) => s.classList.toggle("now", i === pos));
+    if (pos < spans.length) {
+      // An empty line break has no width, so give the current one a visible mark.
+      spans.forEach((s, i) => { if (text[i] === "\n") s.textContent = i === pos ? "↵\n" : "\n"; });
+      spans[pos].classList.toggle("wrong", wrong);
+      spans[pos].scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    const c = text[pos], how = c === "\n" ? "Enter" : LAYOUTS[store.layout]?.[1][c];
+    hint.replaceChildren(...(how ? [el("kbd", { textContent: c === "\n" ? "↵" : c }), ` ${how}`] : []));
+    const min = (last - start) / 6e4;
+    live.textContent = typed ? `${min > 0 ? Math.round(typed / 5 / min) : 0} WPM, ${Math.round(100 * (typed - slips) / typed)}% accurate` : "Start typing. Indentation is filled in for you.";
+  }
+  function press(c) {
+    if (over) return;
+    const now = performance.now(), want = text[pos];
+    start ||= now;
+    if (c !== want) {
+      if (!wrong) { wrong = true; slips++; spans[pos].classList.add("slip"); }
+      return show();
+    }
+    const rec = store.chars[want] ??= { n: 0, miss: 0, ms: 0, timed: 0 };
+    rec.n++; if (wrong) rec.miss++;
+    if (last && now - last < 3000) { rec.ms += now - last; rec.timed++; }
+    typed++; last = now; wrong = false;
+    spans[pos++].classList.add("done");
+    // After Enter, jump over blank lines and the indentation of the next line.
+    if (want === "\n") while (/[ \n]/.test(text[pos] ?? "x")) spans[pos++].classList.add("done");
+    if (pos >= text.length) { over = true; input.disabled = true; }
+    show();
+    if (over) {
+      live.textContent = "";
+      const min = Math.max(now - start, 1) / 6e4;
+      save();
+      out.append(...finished({ wpm: Math.round(typed / 5 / min), acc: Math.floor(100 * (typed - slips) / typed) }));
+      out.querySelector("button")?.focus();
+    }
+  }
+  const drain = () => { const v = input.value; input.value = ""; for (const c of v) press(c); };
+  // Reading input events, not key codes, keeps AltGr, Option and dead keys working.
+  input.addEventListener("input", (e) => { if (!e.isComposing) drain(); });
+  input.addEventListener("compositionend", () => setTimeout(drain));
+  input.addEventListener("paste", (e) => e.preventDefault());
+  input.addEventListener("drop", (e) => e.preventDefault());
+  show();
+  input.focus();
+}
+
+function copyDone(s, r) {
+  const st = stat(s.id), pass = r.acc >= TARGET;
+  if (pass) st.copy = true;
+  st.best = Math.max(st.best ?? 0, pass ? r.wpm : 0);
+  save(); drawList();
+  const again = el("button", { textContent: "Type again", onclick: () => open(s, "copy") });
+  const on = el("button", { textContent: "Go to fill in", onclick: () => open(s, "fill") });
+  (pass ? on : again).className = "main";
+  return [el("p", { className: pass ? "good" : "bad", textContent: `${r.wpm} WPM, ${r.acc}% accurate` }),
+    el("p", { className: "dim", textContent: pass ? `Passed. Best passing speed: ${st.best} WPM.` : `Aim for ${TARGET}%. Slow down on the characters marked red.` }),
+    el("div", { className: "row" }, ...(pass ? [on, again] : [again, on]))];
+}
+
+// ---------- fill in and recall ----------
+function runner(s, getCode, passed) {
+  const out = el("div", { className: "out", "aria-live": "polite" });
+  const btn = el("button", { className: "main", textContent: "Run tests", title: "Ctrl+Enter" });
+  btn.onclick = async () => {
+    btn.disabled = true;
+    out.replaceChildren(el("p", { className: "dim", textContent: "Running…" }));
+    try {
+      const res = await fetch("/run", { method: "POST", headers: { "Content-Type": "application/json", "X-Token": token }, body: JSON.stringify({ id: s.id, code: getCode() }) });
+      if (!res.ok) throw new Error(res.status === 403 ? "The app was restarted. Copy your code, then reload this page." : `Server error ${res.status}`);
+      const r = await res.json();
+      out.replaceChildren(el("p", { className: r.ok ? "good" : "bad", textContent: r.ok ? "All tests passed" : "Tests failed" }));
+      if (r.output) out.append(el("div", { className: "box" }, el("pre", { textContent: r.output })));
+      if (r.ok) { out.append(...passed()); save(); drawList(); }
+    } catch (e) {
+      out.replaceChildren(el("p", { className: "bad", textContent: e instanceof TypeError ? "Can't reach the app. Is python app.py still running?" : e.message }));
+    }
+    btn.disabled = false;
+  };
+  return { btn, out };
+}
+const runKey = (btn) => (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); btn.click(); } };
+
+function fill(s) {
+  const parts = s.code.split(/«(.*?)»/), inputs = [];
+  const pre = el("pre", {}, ...parts.map((p, i) => {
+    if (i % 2 === 0) return p;
+    const box = el("input", { spellcheck: false, autocomplete: "off", autocapitalize: "off", "aria-label": `Blank ${inputs.length + 1}` });
+    box.style.width = `calc(${Math.max(p.length, 6)}ch + 12px)`;
+    inputs.push(box);
+    return box;
+  }));
+  const { btn, out } = runner(s, () => parts.map((p, i) => (i % 2 ? inputs[(i - 1) / 2].value : p)).join(""), () => {
+    if (!shown) stat(s.id).fill = true;
+    return [el("p", { className: "dim", textContent: shown ? "You looked at the answers, so this one isn't ticked off yet." : "Any answer that passes the tests counts." }),
+      el("button", { className: "main", textContent: shown ? "Try again" : "Write it from memory", onclick: () => open(s, shown ? "fill" : "recall") })];
+  });
+  let shown = false;
+  const reveal = el("button", { textContent: "Show answers", onclick: () => { shown = true; inputs.forEach((b, i) => (b.value = parts[2 * i + 1])); } });
+  const box = el("div", { className: "box" }, pre);
+  box.addEventListener("keydown", runKey(btn));
+  main.append(box, el("div", { className: "row" }, btn, reveal, el("span", { className: "dim", textContent: "np and pd are already imported" })), out);
+  inputs[0].focus();
+}
+
+function recall(s) {
+  let peeked = false;
+  const code = plain(s.code);
+  const ed = el("textarea", { id: "editor", spellcheck: false, autocapitalize: "off", "aria-label": "Your code" });
+  // Start from the names and types the tests rely on, never from the body.
+  ed.value = (code.match(/^(?:@.*\n)?def \w+\([\s\S]*?\)(?: -> .*)?:$/m)?.[0].replace(/^@.*\n/, "") ?? code.match(/^class .*$/m)[0]) + "\n    ";
+  const { btn, out } = runner(s, () => ed.value, () => {
+    const st = stat(s.id);
+    if (peeked) return [el("p", { className: "dim", textContent: "You looked at the solution, so this one isn't ticked off yet." }), el("button", { className: "main", textContent: "Try again", onclick: () => open(s, "recall") })];
+    // Only a review that was due moves the interval on.
+    if (!st.recall || st.due <= Date.now()) {
+      st.level = st.recall ? Math.min((st.level ?? 0) + 1, DAYS.length - 1) : 0;
+      st.recall = true;
+      st.due = Date.now() + DAYS[st.level] * DAY;
+    }
+    const days = Math.max(1, Math.ceil((st.due - Date.now()) / DAY));
+    return [el("p", { className: "dim", textContent: `Next review in ${days} day${days > 1 ? "s" : ""}.` }), el("button", { className: "main", textContent: "Next up", onclick: next })];
+  });
+  const sol = el("div", { className: "box", hidden: true }, el("pre", { textContent: code }));
+  const peek = el("button", { textContent: "Show solution", onclick: () => {
+    sol.hidden = !sol.hidden; peek.textContent = sol.hidden ? "Show solution" : "Hide solution";
+    const st = stat(s.id);
+    if (!peeked && st.recall && st.due <= Date.now()) { st.level = 0; st.due = Date.now(); delete st.recall; save(); drawList(); }
+    peeked = true;
+  } });
+  const insert = (t) => { ed.setRangeText(t, ed.selectionStart, ed.selectionEnd, "end"); };
+  let escaped = false;
+  ed.addEventListener("keydown", (e) => {
+    runKey(btn)(e);
+    if (e.defaultPrevented) return;
+    if (e.key === "Escape") { escaped = true; return; }
+    const before = ed.value.slice(0, ed.selectionStart), line = before.slice(before.lastIndexOf("\n") + 1);
+    if (e.key === "Tab" && !e.shiftKey && !escaped) { e.preventDefault(); insert(" ".repeat(4 - (line.length % 4))); }
+    else if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); insert("\n" + line.match(/^ */)[0] + (/[:([{]\s*$/.test(line) ? "    " : "")); }
+    else if (e.key === "Backspace" && ed.selectionStart === ed.selectionEnd && /^ +$/.test(line)) { e.preventDefault(); ed.setSelectionRange(ed.selectionStart - ((line.length - 1) % 4 + 1), ed.selectionStart); insert(""); }
+    if (e.key !== "Shift") escaped = false;
+  });
+  main.append(el("div", { className: "box" }, ed), el("div", { className: "row" }, btn, peek, el("span", { className: "dim", textContent: "np and pd are already imported. Ctrl+Enter runs the tests." })), out, sol);
+  ed.focus();
+  ed.setSelectionRange(ed.value.length, ed.value.length);
+}
+
+// ---------- symbols ----------
+const isSymbol = (c) => /[^\w\s.,]|_/.test(c);
+function weakness(c) {
+  const r = store.chars[c];
+  if (!r) return 0.15; // unseen symbols still turn up now and then
+  return (r.miss + 0.3) / (r.n + 2) + Math.min(r.timed ? r.ms / r.timed : 600, 2000) / 4000;
+}
+function symbols() {
+  current = null; drawList();
+  const score = (f) => { const cs = [...f].filter(isSymbol); return cs.reduce((a, c) => a + weakness(c), 0) / Math.max(cs.length, 1) + Math.random() * 0.12; };
+  const picks = FRAGMENTS.map((f) => [score(f), f]).sort((a, b) => b[0] - a[0]).slice(0, 12).map(([, f]) => f);
+  const lines = [];
+  for (let i = 0; i < 12; i += 3) lines.push(picks.slice(i, i + 3).join(" "));
+  main.replaceChildren(el("h2", { textContent: "Symbols" }), el("p", { textContent: "Short code pieces, picked from the symbols you miss or hesitate on most." }), el("div", { className: "row" }));
+  typing(lines.join("\n"), (r) => [el("p", { className: r.acc >= TARGET ? "good" : "bad", textContent: `${r.wpm} WPM, ${r.acc}% accurate` }), el("button", { className: "main", textContent: "New round", onclick: symbols }), weakTable()]);
+}
+function weakTable() {
+  const rows = Object.entries(store.chars).filter(([c, r]) => isSymbol(c) && r.n >= 3).sort((a, b) => weakness(b[0]) - weakness(a[0])).slice(0, 8);
+  if (!rows.length) return el("span");
+  return el("div", {}, el("h3", { style: "margin-left:0", textContent: "Your weakest symbols" }), el("table", {}, el("tr", {}, ...["Symbol", "Missed", "Average time", "Keys"].map((t) => el("th", { textContent: t }))),
+    ...rows.map(([c, r]) => el("tr", {}, ...[c, `${Math.round(100 * r.miss / r.n)}%`, r.timed ? `${Math.round(r.ms / r.timed)} ms` : "", LAYOUTS[store.layout]?.[1][c] ?? ""].map((t) => el("td", { textContent: t }))))));
+}
+
+function next() {
+  const due = snippets.filter((s) => stat(s.id).due <= Date.now()).sort((a, b) => stat(a.id).due - stat(b.id).due)[0];
+  const s = due ?? snippets.find((x) => STAGES.some(([k]) => !stat(x.id)[k]));
+  if (s) return open(s);
+  current = null; drawList();
+  main.replaceChildren(el("h2", { textContent: "Nothing due" }), el("p", { textContent: "You've finished every snippet. Practise symbols, or pick any snippet to repeat it." }), weakTable());
+}
+
+$("layout").append(...Object.entries(LAYOUTS).map(([k, [name]]) => el("option", { value: k, textContent: name })));
+$("layout").value = store.layout;
+$("layout").onchange = (e) => { store.layout = e.target.value; save(); current ? open(current, stage) : symbols(); };
+$("next").onclick = next;
+$("symbols").onclick = symbols;
+next();
+</script>
+</body>
+</html>

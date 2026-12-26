@@ -1,0 +1,55 @@
+import re
+from concurrent.futures import ThreadPoolExecutor
+
+from app import load_snippets, run_code
+
+SNIPPETS = load_snippets()
+BLANK = re.compile("«(.*?)»")
+
+
+def plain(code):
+    return BLANK.sub(r"\1", code)
+
+
+def test_every_solution_passes_its_tests():
+    with ThreadPoolExecutor() as pool:
+        results = list(pool.map(lambda s: run_code(plain(s["code"]), s["tests"]), SNIPPETS))
+    failed = {s["id"]: r["output"] for s, r in zip(SNIPPETS, results) if not r["ok"]}
+    assert not failed
+
+
+def test_every_blank_matters():
+    """An empty answer must fail, otherwise the tests do not check that blank."""
+    jobs = []
+    for s in SNIPPETS:
+        blanks = list(BLANK.finditer(s["code"]))
+        assert blanks, s["id"]
+        for m in blanks:
+            jobs.append((s, m[1], plain(s["code"][:m.start()] + s["code"][m.end():])))
+    with ThreadPoolExecutor() as pool:
+        results = list(pool.map(lambda j: run_code(j[2], j[0]["tests"]), jobs))
+    assert not [(s["id"], blank) for (s, blank, _), r in zip(jobs, results) if r["ok"]]
+
+
+def test_look_ahead_is_caught():
+    mutants = {
+        "vol-target": ("leverage.shift(1)", "leverage"),
+        "backtest": ("shift(1).fillna(0.0)", "fillna(0.0)"),
+        "expanding-zscore": ("x.shift(1).expanding", "x.expanding"),
+        "momentum": ("prices.shift(1)", "prices"),
+        "asof-merge": ("allow_exact_matches=False", "allow_exact_matches=True"),
+    }
+    by_id = {s["id"]: s for s in SNIPPETS}
+    for slug, (good, bad) in mutants.items():
+        code = plain(by_id[slug]["code"])
+        assert good in code
+        assert not run_code(code.replace(good, bad), by_id[slug]["tests"])["ok"], slug
+
+
+def test_early_exit_is_not_a_pass():
+    assert not run_code("import sys; sys.exit(0)", "assert False")["ok"]
+
+
+def test_snippets_are_typeable():
+    for s in SNIPPETS:
+        assert plain(s["code"]).isascii() and "\t" not in s["code"], s["id"]
