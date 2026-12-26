@@ -31,6 +31,15 @@ def test_every_blank_matters():
     assert not [(s["id"], blank) for (s, blank, _), r in zip(jobs, results) if r["ok"]]
 
 
+def test_lesson_answers_are_what_python_prints():
+    lessons = [s for s in SNIPPETS if s["learn"]]
+    with ThreadPoolExecutor() as pool:
+        results = list(pool.map(lambda s: run_code(s["predict"], ""), lessons))
+    for s, r in zip(lessons, results):
+        assert r == {"ok": True, "output": s["answer"]}, s["id"]
+        assert "\n" not in s["answer"] and s["why"], s["id"]
+
+
 def test_look_ahead_is_caught():
     mutants = {
         "vol-target": ("leverage.shift(1)", "leverage"),

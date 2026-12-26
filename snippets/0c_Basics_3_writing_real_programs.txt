@@ -1,0 +1,279 @@
+=== b-defaults | Default and keyword arguments
+prompt: Write annualise(daily, days=252): turn an average daily return into a yearly one by multiplying. Then write add_trade(trade, book=None): append trade to book and return it, with a fresh list whenever no book is given.
+r: annualise <- function(daily, days = 252) daily * days
+--- learn
+An input can have a default, used when the caller leaves it out:
+
+    def fee(amount, rate=0.01):
+        return amount * rate
+
+    fee(100)              # uses 0.01
+    fee(100, rate=0.02)   # by name, easy to read
+
+The trap: Python creates a default only once, when it reads the `def`. A list as default is shared by all calls and keeps growing. So never write `book=[]`. Use `None` and create the list inside the function.
+--- predict
+def add(x, box=[]):
+    box.append(x)
+    return box
+
+add(1)
+print(add(2))
+--- why
+Both calls used the same default list, so the 1 from the first call is still in it.
+--- answer
+[1, 2]
+--- code
+def annualise(daily, «days=252»):
+    return daily * days
+
+def add_trade(trade, «book=None»):
+    if book is None:
+        «book = []»
+    book.append(trade)
+    return book
+--- tests
+assert annualise(1) == 252 and annualise(2, days=12) == 24
+assert add_trade("a") == ["a"]
+assert add_trade("b") == ["b"], "the default list is shared between calls"
+assert add_trade("c", ["x"]) == ["x", "c"]
+
+=== b-try | Reading errors, try and except
+prompt: Write to_float(text): return the number in text, or None if it is not a number. "3.5" gives 3.5 and "n/a" gives None.
+r: tryCatch(as.numeric(text), warning = function(w) NULL)
+--- learn
+When something goes wrong, Python stops and prints a traceback. Read it from the bottom: the last line says what happened, the lines above say where.
+
+    ValueError: could not convert string to float: 'n/a'
+
+The common ones: `NameError` (a typo or not defined yet), `TypeError` (wrong kind of value), `ValueError` (right kind, bad content), `KeyError` and `IndexError` (not in the dict or list).
+
+If you expect an error and know what to do about it, catch exactly that one:
+
+    try:
+        x = float(text)
+    except ValueError:
+        x = None
+
+A bare `except:` also hides your own bugs, so avoid it.
+--- predict
+try:
+    x = [1, 2][5]
+    print("fine")
+except IndexError:
+    print("too far")
+--- why
+Position 5 does not exist. Python jumps straight to the except, and "fine" is never printed.
+--- answer
+too far
+--- code
+def to_float(text):
+    «try»:
+        return «float(text)»
+    except «ValueError»:
+        return None
+--- tests
+assert to_float("3.5") == 3.5
+assert to_float("n/a") is None
+try:
+    to_float([1])
+except TypeError:
+    pass
+else:
+    raise AssertionError("only catch ValueError, so other bugs stay visible")
+
+=== b-raise | Raising your own errors
+prompt: Write mean(values): the average of a list. An empty list raises ValueError with the message "values is empty".
+r: if (length(values) == 0) stop("values is empty")
+--- learn
+If a function gets input it cannot handle, stop with a clear message instead of returning something wrong:
+
+    if price <= 0:
+        raise ValueError(f"price must be positive, got {price}")
+
+`raise` ends the function right there, like `return` does, but as an error. Do these checks at the top, so the rest of the function can rely on good input.
+
+A wrong number that looks right is far worse in finance than a program that stops.
+--- predict
+def check(x):
+    if x < 0:
+        raise ValueError("negative")
+    return "ok"
+
+print(check(0))
+--- why
+0 is not below 0, so nothing is raised.
+--- answer
+ok
+--- code
+def mean(values):
+    if «len(values) == 0»:
+        «raise ValueError("values is empty")»
+    return «sum(values) / len(values)»
+--- tests
+assert mean([1, 2, 6]) == 3
+try:
+    mean([])
+except ValueError as e:
+    assert str(e) == "values is empty"
+else:
+    raise AssertionError("an empty list should raise ValueError")
+
+=== b-imports | Modules and dates
+prompt: Write days_held(bought, sold): both are texts like "2026-03-01". Return the number of days between them as a whole number.
+r: as.integer(as.Date(sold) - as.Date(bought))
+--- learn
+Python comes with many modules. There are three ways to load one:
+
+    import math                  # then math.sqrt(4)
+    import numpy as np           # then np.array(...)
+    from datetime import date    # then date(2026, 3, 1)
+
+`np` and `pd` are just nicknames everybody uses. Avoid `from x import *`, because nobody can tell where a name came from. R's library() works like that.
+
+Dates understand arithmetic. Subtracting two gives a difference with a `.days` value:
+
+    (date(2026, 1, 31) - date(2026, 1, 1)).days    # 30
+--- predict
+from datetime import date
+print(date(2026, 3, 1) > date(2026, 2, 28))
+--- why
+Dates compare in time order, and 1 March comes after 28 February.
+--- answer
+True
+--- code
+«from datetime import date»
+
+def days_held(bought, sold):
+    start = «date.fromisoformat(bought)»
+    end = date.fromisoformat(sold)
+    return «(end - start).days»
+--- tests
+assert days_held("2026-02-28", "2026-03-01") == 1
+assert days_held("2026-01-01", "2027-01-01") == 365
+
+=== b-files | Reading a file
+prompt: Write read_tickers(path): read a text file with one ticker per line. Return a list without spaces at the ends and without empty lines.
+r: x <- trimws(readLines(path)); x[x != ""]
+--- learn
+Open files with `with`. It closes the file for you, even if an error happens in between:
+
+    with open("notes.txt", encoding="utf-8") as f:
+        text = f.read()
+
+You can loop over a file line by line. Each line still has its line break at the end, so call `.strip()`:
+
+    for line in f:
+        print(line.strip())
+
+To write, open it with "w": `open(path, "w", encoding="utf-8")`. This wipes an existing file straight away. "a" adds to the end instead.
+--- predict
+line = "OMV\n"
+print(len(line), len(line.strip()))
+--- why
+The line break \n counts as one character until strip() removes it.
+--- answer
+4 3
+--- code
+def read_tickers(path):
+    tickers = []
+    «with open(path, encoding="utf-8") as f»:
+        for line in f:
+            ticker = «line.strip()»
+            if «ticker != ""»:
+                tickers.append(ticker)
+    return tickers
+--- tests
+with open("t.txt", "w", encoding="utf-8") as out:
+    out.write("OMV\n\n EBS \n   \nSAP")
+assert read_tickers("t.txt") == ["OMV", "EBS", "SAP"]
+
+=== b-generators | Generators and yield
+prompt: Write windows(values, size): yield each run of size neighbouring values. windows([1, 2, 3], 2) yields [1, 2] and then [2, 3].
+r: slider::slide(values, identity, .after = size - 1, .complete = TRUE)
+--- learn
+`return` ends a function. `yield` hands over one value, pauses, and carries on when the next one is needed:
+
+    def countdown(n):
+        while n > 0:
+            yield n
+            n = n - 1
+
+    for x in countdown(3):
+        print(x)          # 3, 2, 1
+
+Such a function is called a generator. It never holds all values in memory at once, which helps with huge files or long simulations. Use `list(countdown(3))` to get them all.
+
+A generator can be used only once. After that it is empty.
+--- predict
+def g():
+    yield 1
+    yield 2
+
+x = g()
+list(x)
+print(list(x))
+--- why
+The first list(x) used the generator up, so there is nothing left for the second.
+--- answer
+[]
+--- code
+def windows(values, size):
+    for start in range(«len(values) - size + 1»):
+        «yield» «values[start:start + size]»
+--- tests
+assert list(windows([1, 2, 3], 2)) == [[1, 2], [2, 3]]
+assert list(windows([1], 2)) == []
+assert not isinstance(windows([1, 2], 1), list), "use yield"
+
+=== b-classes | Classes
+prompt: Write a class Position with ticker and shares. buy(n) adds shares. value(price) returns shares times price.
+r: an R6 class with fields and methods
+--- learn
+A class bundles data with the functions that work on it. You have used some already: a string is an object, and `.upper()` is one of its methods.
+
+    class Account:
+        def __init__(self, cash):
+            self.cash = cash
+
+        def pay_in(self, amount):
+            self.cash += amount
+
+    a = Account(100)
+    a.pay_in(50)
+    a.cash              # 150
+
+`__init__` runs when you create an object. `self` is the object itself, and Python passes it in for you. Anything stored as `self.something` stays with the object.
+
+Use a class when data and actions belong together over time. Otherwise a function is simpler.
+--- predict
+class Counter:
+    def __init__(self):
+        self.n = 0
+    def up(self):
+        self.n += 1
+
+a = Counter()
+b = Counter()
+a.up()
+a.up()
+print(a.n, b.n)
+--- why
+Each object has its own n. Only a was counted up.
+--- answer
+2 0
+--- code
+class Position:
+    def «__init__(self, ticker, shares)»:
+        self.ticker = ticker
+        self.shares = shares
+
+    def buy(self, n):
+        «self.shares += n»
+
+    def value(self, price):
+        return «self.shares * price»
+--- tests
+p, q = Position("OMV", 10), Position("EBS", 1)
+p.buy(5)
+assert (p.ticker, p.shares, q.shares) == ("OMV", 15, 1)
+assert p.value(2) == 30

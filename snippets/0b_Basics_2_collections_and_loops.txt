@@ -1,0 +1,372 @@
+=== b-lists | Lists, positions and slices
+prompt: Write period_return(prices): the simple return from the first to the last price in the list.
+r: tail(prices, 1) / head(prices, 1) - 1
+--- learn
+A list holds values in order: `prices = [100, 102, 99, 105]`.
+
+    prices[0]      # 100   the first, because Python counts from 0
+    prices[-1]     # 105   the last
+    prices[1:3]    # [102, 99]   from position 1 up to, not including, 3
+    prices[:2]     # the first two
+    len(prices)    # 4
+    prices.append(107)   # adds to the end
+
+Careful coming from R: `x[-1]` in R drops the first item. In Python it is the last item.
+--- predict
+x = [10, 20, 30, 40]
+print(x[1:3])
+--- why
+Position 1 is 20. The slice stops before position 3, so 40 is not included.
+--- answer
+[20, 30]
+--- code
+def period_return(prices):
+    first = «prices[0]»
+    last = «prices[-1]»
+    return last / first - 1
+--- tests
+assert abs(period_return([100, 90, 120]) - 0.2) < 1e-12
+assert period_return([50]) == 0
+
+=== b-for | for loops
+prompt: Write compound(returns): grow 1.0 by each return in turn and give back the final value.
+r: prod(1 + returns)
+--- learn
+A `for` loop runs its block once for each item:
+
+    total = 0
+    for x in [1, 2, 3]:
+        total += x      # short for total = total + x
+
+This is the pattern behind most loops: start with a value, update it in each round, use it after the loop.
+
+`range(3)` gives 0, 1, 2 when you need to count. What is indented belongs to the loop. A `return` inside the loop ends the function in the first round, a very common mistake.
+--- predict
+total = 0
+for i in range(4):
+    total += i
+print(total)
+--- why
+range(4) gives 0, 1, 2, 3. Their sum is 6.
+--- answer
+6
+--- code
+def compound(returns):
+    value = 1.0
+    for «r in returns»:
+        value «*= 1 + r»
+    return value
+--- tests
+assert abs(compound([0.1, -0.5]) - 0.55) < 1e-12
+assert compound([]) == 1.0
+
+=== b-zip | zip and enumerate
+prompt: Write weighted_return(weights, returns): multiply each weight by its return and add everything up. Lists of different length must raise an error.
+r: sum(weights * returns)
+--- learn
+`zip` walks through two lists side by side:
+
+    for w, r in zip(weights, returns):
+        print(w, r)
+
+`enumerate` gives you the position together with the item:
+
+    for i, price in enumerate(prices):
+        print(i, price)
+
+You rarely need `for i in range(len(x))`. If the lists differ in length, `zip` silently stops at the shorter one. `zip(a, b, strict=True)` raises an error instead, which is what you want with money.
+
+Plain lists do not do maths item by item as R vectors do. NumPy arrays do, and they come later.
+--- predict
+for i, t in enumerate(["OMV", "EBS"]):
+    last = f"{i}-{t}"
+print(last)
+--- why
+Positions start at 0, so the second item has position 1.
+--- answer
+1-EBS
+--- code
+def weighted_return(weights, returns):
+    total = 0.0
+    for «w, r» in «zip(weights, returns, strict=True)»:
+        total += «w * r»
+    return total
+--- tests
+assert abs(weighted_return([0.5, 0.5], [0.1, 0.2]) - 0.15) < 1e-12
+try:
+    weighted_return([0.5, 0.5], [0.1])
+except ValueError:
+    pass
+else:
+    raise AssertionError("lists of different length should raise an error")
+
+=== b-while | while loops
+prompt: Write years_to_double(rate): how many whole years until 1.0 has grown to at least 2.0 at this yearly rate. Assume rate is above 0.
+r: n <- 0; while (value < 2) { value <- value * (1 + rate); n <- n + 1 }
+--- learn
+Use `for` when you know what to go through. Use `while` when you only know when to stop:
+
+    cash = 100
+    while cash > 0:
+        cash = cash - 30
+
+Python checks the condition before each round. Something inside the loop must change it, or the loop never ends. If that happens in a terminal, press Ctrl+C.
+
+`break` leaves a loop early. `continue` jumps straight to the next round.
+--- predict
+n = 10
+while n > 3:
+    n = n - 4
+print(n)
+--- why
+10 becomes 6, then 2. Now 2 > 3 is False, so the loop stops.
+--- answer
+2
+--- code
+def years_to_double(rate):
+    value = 1.0
+    years = 0
+    while «value < 2.0»:
+        value = «value * (1 + rate)»
+        years = «years + 1»
+    return years
+--- tests
+assert years_to_double(1.0) == 1
+assert years_to_double(0.07) == 11
+assert years_to_double(0.5) == 2
+
+=== b-comprehension | List comprehensions
+prompt: Write positive_pct(returns): keep only the returns above 0 and turn each into a percentage (times 100), as a new list.
+r: returns[returns > 0] * 100
+--- learn
+Building a list from another list is so common that it has a short form. These two do the same:
+
+    out = []
+    for r in returns:
+        out.append(r * 100)
+
+    out = [r * 100 for r in returns]
+
+Read it as: r times 100, for each r in returns. Add an `if` at the end to filter:
+
+    [r for r in returns if r < 0]
+
+If it no longer fits on one readable line, use a normal loop.
+--- predict
+print([x * x for x in [1, 2, 3] if x != 2])
+--- why
+2 is filtered out. The other two are squared: 1 and 9.
+--- answer
+[1, 9]
+--- code
+def positive_pct(returns):
+    return [«r * 100» «for r in returns» «if r > 0»]
+--- tests
+out = positive_pct([0.5, -0.25, 0.0, 0.25])
+assert out == [50, 25]
+assert positive_pct([]) == []
+
+=== b-copies | Two names, one list
+prompt: Write with_cash(weights, cash): return a new list with cash added at the end. The caller's list must stay as it was.
+r: c(weights, cash)
+--- learn
+This one surprises everybody who comes from R. `b = a` does not copy a list. Both names now point to the same list:
+
+    a = [1, 2]
+    b = a
+    b.append(3)     # a is now [1, 2, 3] too
+
+The same happens when you pass a list to a function: if the function changes it, the caller's list changes. R would have made a copy.
+
+To get your own copy, write `a.copy()`. Pandas has the same method for tables.
+
+Numbers and strings cannot be changed in place, so they do not have this problem.
+--- predict
+a = [1, 2]
+b = a
+b[0] = 99
+print(a)
+--- why
+a and b are two names for one list, so the change shows up under both.
+--- answer
+[99, 2]
+--- code
+def with_cash(weights, cash):
+    out = «weights.copy()»
+    out.«append(cash)»
+    return out
+--- tests
+w = [0.5, 0.4]
+assert with_cash(w, 0.1) == [0.5, 0.4, 0.1]
+assert w == [0.5, 0.4], "the caller's list was changed"
+
+=== b-tuples | Tuples and unpacking
+prompt: Write low_high(prices): return the lowest and the highest price, in that order.
+r: range(prices)
+--- learn
+A tuple is like a list that cannot be changed: `point = (3, 4)`. Functions use tuples to return several values at once:
+
+    def stats(x):
+        return min(x), max(x)
+
+You can unpack a tuple into separate names:
+
+    low, high = stats(prices)
+
+The number of names has to match. If you do not need one, call it `_`. Unpacking also swaps two values in one line: `a, b = b, a`.
+--- predict
+a, b = 1, 2
+a, b = b, a
+print(a, b)
+--- why
+The right side is worked out first, as (2, 1), and then unpacked into a and b.
+--- answer
+2 1
+--- code
+def low_high(prices):
+    low = «min(prices)»
+    high = «max(prices)»
+    return «low, high»
+--- tests
+low, high = low_high([5, 2, 9])
+assert (low, high) == (2, 9)
+assert isinstance(low_high([1]), tuple)
+
+=== b-dicts | Dictionaries
+prompt: Write position_value(holdings, prices): both map ticker to a number. Return a dict of ticker to shares times price, for every ticker in holdings.
+r: a named list or named vector: prices[["OMV"]]
+--- learn
+A dictionary (`dict`) stores values under keys, so you look things up by name instead of position:
+
+    prices = {"OMV": 41.5, "EBS": 60.0}
+    prices["OMV"]            # 41.5
+    prices["SAP"] = 210.0    # add or overwrite
+    "SAP" in prices          # True
+
+A missing key gives a `KeyError`. Loop over keys and values together:
+
+    for ticker, price in prices.items():
+        print(ticker, price)
+
+There is a comprehension for dicts too: `{k: v * 2 for k, v in d.items()}`.
+--- predict
+d = {"a": 1}
+d["b"] = 5
+d["a"] = 7
+print(d["a"] + len(d))
+--- why
+The second write to "a" replaces 1 with 7. The dict has 2 keys, and 7 + 2 is 9.
+--- answer
+9
+--- code
+def position_value(holdings, prices):
+    values = {}
+    for ticker, shares in «holdings.items()»:
+        «values[ticker]» = shares * «prices[ticker]»
+    return values
+--- tests
+assert position_value({"A": 2, "B": 3}, {"A": 10, "B": 5, "C": 1}) == {"A": 20, "B": 15}
+assert position_value({}, {}) == {}
+try:
+    position_value({"X": 1}, {})
+except KeyError:
+    pass
+else:
+    raise AssertionError("a missing price should raise KeyError")
+
+=== b-count | Counting with a dict
+prompt: Write sector_weights(positions): positions is a list of (sector, weight) pairs. Return a dict with the total weight per sector.
+r: tapply(weight, sector, sum)
+--- learn
+`d.get(key, fallback)` looks up a key but gives you the fallback instead of an error if it is missing:
+
+    d = {"a": 1}
+    d.get("a", 0)    # 1
+    d.get("z", 0)    # 0
+
+That makes adding up by group easy. For each item, take the total so far (0 the first time) and add to it:
+
+    counts[x] = counts.get(x, 0) + 1
+
+This is what a pandas `groupby` does for you behind the scenes. Do it by hand a few times and groupby stops feeling like magic.
+--- predict
+c = {}
+for x in "abca":
+    c[x] = c.get(x, 0) + 1
+print(c["a"])
+--- why
+The loop goes through the letters, and a appears twice.
+--- answer
+2
+--- code
+def sector_weights(positions):
+    totals = {}
+    for sector, weight in positions:
+        totals[sector] = «totals.get(sector, 0)» «+ weight»
+    return totals
+--- tests
+assert sector_weights([("Tech", 2), ("Energy", 3), ("Tech", 4)]) == {"Tech": 6, "Energy": 3}
+assert sector_weights([]) == {}
+
+=== b-sets | Sets
+prompt: Write trades(old, new): two lists of tickers. Return two sets: what to buy (in new only) and what to sell (in old only).
+r: setdiff(new, old); setdiff(old, new)
+--- learn
+A set holds each value once and in no fixed order: `set(["A", "B", "A"])` is {"A", "B"}.
+
+    a | b     # in either
+    a & b     # in both
+    a - b     # in a but not in b
+
+Checking `x in some_set` is very fast, even with a million values. In a list, Python has to look at one item after the other.
+
+`{}` is an empty dict. An empty set is written `set()`.
+--- predict
+print(len(set([1, 1, 2, 2, 3])))
+--- why
+Duplicates disappear, which leaves 1, 2 and 3.
+--- answer
+3
+--- code
+def trades(old, new):
+    old_set = set(old)
+    new_set = «set(new)»
+    buy = «new_set - old_set»
+    sell = «old_set - new_set»
+    return buy, sell
+--- tests
+buy, sell = trades(["A", "B"], ["B", "C", "C"])
+assert buy == {"C"} and sell == {"A"}
+
+=== b-sorting | Sorting with a key
+prompt: Write top_n(scores, n): scores maps ticker to score. Return the n tickers with the highest scores, best first.
+r: names(sort(scores, decreasing = TRUE))[1:n]
+--- learn
+`sorted(x)` gives a new sorted list. Add `reverse=True` for high to low.
+
+With `key` you say what to sort by. It takes a function that is applied to each item:
+
+    words = ["ccc", "a", "bb"]
+    sorted(words, key=len)      # ["a", "bb", "ccc"]
+
+For a short one-off function use `lambda`. `lambda t: t[1]` means: given t, return t[1].
+
+    pairs = [("A", 3), ("B", 1)]
+    sorted(pairs, key=lambda t: t[1])
+
+`x.sort()` is different. It sorts the list in place and returns None.
+--- predict
+x = [3, 1, 2]
+y = x.sort()
+print(y)
+--- why
+sort() changes x itself and returns None. Use sorted(x) if you want a new list.
+--- answer
+None
+--- code
+def top_n(scores, n):
+    ranked = sorted(scores, «key=lambda t: scores[t]», «reverse=True»)
+    return «ranked[:n]»
+--- tests
+assert top_n({"A": 1, "B": 9, "C": 5}, 2) == ["B", "C"]
+assert top_n({"A": 1}, 3) == ["A"]

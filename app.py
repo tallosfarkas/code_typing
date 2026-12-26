@@ -20,12 +20,19 @@ TIMEOUT = 20
 MAX_BODY = 200_000
 
 RUNNER = """\
-import numpy as np
-import pandas as pd
-ns = {"__name__": "__main__", "np": np, "pd": pd}
+import re
+ns = {"__name__": "__main__"}
+sources = {}
 for name in ("your_code.py", "checks.py"):
     with open(name, encoding="utf-8") as f:
-        exec(compile(f.read(), name, "exec"), ns)
+        sources[name] = f.read()
+# Importing pandas is slow, so skip it for code that does not mention np or pd.
+if re.search(r"\\b(np|pd)\\b", "".join(sources.values())):
+    import numpy as np
+    import pandas as pd
+    ns.update(np=np, pd=pd)
+for name, source in sources.items():
+    exec(compile(source, name, "exec"), ns)
 print("MARKER")
 """
 
@@ -36,15 +43,17 @@ def load_snippets(folder: Path = ROOT / "snippets") -> list[dict]:
     for path in sorted(folder.glob("*.txt")):
         topic = path.stem.split("_", 1)[1].replace("_", " ")
         for block in re.split(r"^=== ", path.read_text(encoding="utf-8"), flags=re.M)[1:]:
-            head, rest = block.split("\n--- code\n")
-            code, tests = rest.split("\n--- tests\n")
+            head, *parts = re.split(r"^--- (\w+)\n", block, flags=re.M)
+            part = {name: text.strip("\n") for name, text in zip(parts[::2], parts[1::2])}
             first, *fields = head.splitlines()
             slug, title = (part.strip() for part in first.split("|", 1))
             meta = dict(line.split(": ", 1) for line in fields)
             snippets.append({
                 "id": slug, "title": title, "topic": topic,
                 "prompt": meta["prompt"], "r": meta.get("r", ""),
-                "code": code.strip("\n"), "tests": tests.strip("\n"),
+                "code": part["code"], "tests": part["tests"],
+                # Only lessons have these four.
+                **{k: part.get(k, "") for k in ("learn", "predict", "answer", "why")},
             })
     ids = [s["id"] for s in snippets]
     if len(ids) != len(set(ids)):

@@ -1,0 +1,122 @@
+=== b-arrays | NumPy arrays
+prompt: Write excess_returns(returns, rf): returns is a plain list. Turn it into an array and subtract rf from every value.
+r: returns - rf
+--- learn
+A NumPy array works like an R vector: maths applies to every item at once, with no loop.
+
+    x = np.array([1.0, 2.0, 3.0])
+    x * 10        # [10. 20. 30.]
+    x + x         # item by item
+    x.mean()
+
+A plain list does something else: `[1, 2] * 2` repeats the list.
+
+Another difference to R: `np.std(x)` divides by n. For the sample standard deviation, as in R's sd(), write `np.std(x, ddof=1)`. Pandas uses ddof=1 already.
+
+A table of numbers is a 2-D array. `axis=0` works down the rows (one result per column), `axis=1` works across the columns.
+--- predict
+print([1, 2] * 2)
+--- why
+This is a list, not an array, so * repeats it instead of multiplying each item.
+--- answer
+[1, 2, 1, 2]
+--- code
+def excess_returns(returns, rf):
+    r = «np.array(returns)»
+    return «r - rf»
+--- tests
+out = excess_returns([0.5, 0.25], 0.25)
+assert isinstance(out, np.ndarray)
+assert out.tolist() == [0.25, 0.0]
+
+=== b-masks | Filtering with True and False
+prompt: Write downside_mean(r): the mean of the negative values in the array r, or 0.0 if there are none.
+r: if (any(r < 0)) mean(r[r < 0]) else 0
+--- learn
+Comparing an array gives an array of True and False, called a mask. Put it in square brackets to keep the True positions:
+
+    r = np.array([0.02, -0.01, -0.03])
+    r < 0          # [False True True]
+    r[r < 0]       # [-0.01 -0.03]
+    (r < 0).sum()  # 2, because True counts as 1
+
+To combine masks, use `&` (and), `|` (or), `~` (not), with brackets around each part: `(r > -0.02) & (r < 0)`. The words `and` and `or` give an error on arrays.
+
+The same works for pandas columns: `df[df["ret"] < 0]`.
+--- predict
+x = np.array([5, 1, 8])
+print((x > 4).sum())
+--- why
+5 and 8 are above 4. Each True counts as 1.
+--- answer
+2
+--- code
+def downside_mean(r):
+    mask = «r < 0»
+    if «not mask.any()»:
+        return 0.0
+    return «r[mask].mean()»
+--- tests
+assert downside_mean(np.array([1.0, -1.0, -3.0])) == -2
+assert downside_mean(np.array([1.0, 2.0])) == 0
+
+=== b-series | Series and the index
+prompt: Write best_day(ret): ret is a Series of returns with dates as its index. Return the index label of the highest return.
+r: names(which.max(ret))
+--- learn
+A pandas Series is an array with a label for each value. The labels are the index:
+
+    s = pd.Series([1.0, 2.0], index=["A", "B"])
+    s.loc["B"]     # by label
+    s.iloc[0]      # by position
+
+The big idea: pandas matches by label, not by position. In `s + t`, the "A" of s is added to the "A" of t, wherever it stands. A label that exists on only one side gives `NaN`, meaning missing.
+
+That protects you from mixing up tickers or dates, but it is also where surprise NaNs come from. R vectors match by position.
+--- predict
+s = pd.Series([1, 2], index=["a", "b"])
+t = pd.Series([10, 20], index=["b", "a"])
+print((s + t).loc["a"])
+--- why
+Matched by label: a is 1 in s and 20 in t.
+--- answer
+21
+--- code
+def best_day(ret):
+    return ret.«idxmax()»
+--- tests
+s = pd.Series([0.1, 0.3, -0.2], index=["mon", "tue", "wed"])
+assert best_day(s) == "tue"
+
+=== b-frames | DataFrames, loc and new columns
+prompt: Write tech_value(df): df has the columns sector, shares and price. In a copy, add value = shares * price, then return the sum of value where sector is "Tech".
+r: df |> mutate(value = shares * price) |> filter(sector == "Tech") |> summarise(sum(value))
+--- learn
+A DataFrame is a table. Each column is a Series, and all of them share one index.
+
+    df["price"]                 # one column
+    df[["ticker", "price"]]     # several, as a table
+    df["value"] = df["shares"] * df["price"]    # new column
+
+`df.loc[rows, columns]` picks both at once, and the rows can be a mask:
+
+    df.loc[df["price"] > 50, "ticker"]
+
+`loc` uses labels, `iloc` uses positions. To change values, do it in a single step: `df.loc[mask, "price"] = 0`. With two pairs of brackets, as in `df[mask]["price"] = 0`, you only change a temporary copy.
+--- predict
+df = pd.DataFrame({"x": [1, 2, 3], "y": [10, 20, 30]})
+print(df.loc[df["x"] > 1, "y"].sum())
+--- why
+Rows 2 and 3 fit, and 20 + 30 is 50.
+--- answer
+50
+--- code
+def tech_value(df):
+    out = «df.copy()»
+    out["value"] = «out["shares"] * out["price"]»
+    mask = «out["sector"] == "Tech"»
+    return out.loc[«mask, "value"»].sum()
+--- tests
+df = pd.DataFrame({"sector": ["Tech", "Energy", "Tech"], "shares": [1, 2, 3], "price": [10, 10, 5]})
+assert tech_value(df) == 25
+assert "value" not in df.columns, "the caller's table was changed"
