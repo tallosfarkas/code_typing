@@ -11,6 +11,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -18,6 +19,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 TIMEOUT = 20
 MAX_BODY = 200_000
+MAX_PROGRESS = 5_000_000
+PROGRESS = ROOT / "progress.json"
 
 RUNNER = """\
 import re
@@ -89,11 +92,28 @@ def run_code(code: str, tests: str) -> dict:
     return {"ok": ok, "output": output[-6000:]}
 
 
-def make_handler(token: str, port: int):
+def read_progress(path: Path = PROGRESS) -> str:
+    """The saved progress as JSON text, or "null" if there is none yet."""
+    try:
+        text = path.read_text(encoding="utf-8")
+        return text if isinstance(json.loads(text), dict) else "null"
+    except (OSError, ValueError):
+        return "null"
+
+
+def write_progress(data: dict, path: Path = PROGRESS) -> None:
+    """Replace the progress file in one step, so a crash never leaves half a file."""
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data), encoding="utf-8")
+    tmp.replace(path)
+
+
+def make_handler(token: str, port: int, progress: Path = PROGRESS):
     snippets = load_snippets()
     by_id = {s["id"]: s for s in snippets}
     data = json.dumps({"token": token, "snippets": snippets}).replace("<", "\\u003c")
-    page = (ROOT / "index.html").read_text(encoding="utf-8").replace("__DATA__", data).encode()
+    page = (ROOT / "index.html").read_text(encoding="utf-8").replace("__DATA__", data)
+    lock = threading.Lock()
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(BaseHTTPRequestHandler):
@@ -109,7 +129,9 @@ def make_handler(token: str, port: int):
             if self.headers.get("Host") not in hosts:
                 self.reply(403, b"forbidden", "text/plain")
             elif self.path == "/":
-                self.reply(200, page, "text/html")
+                with lock:
+                    saved = read_progress(progress).replace("<", "\\u003c")
+                self.reply(200, page.replace("__PROGRESS__", saved).encode(), "text/html")
             else:
                 self.reply(404, b"not found", "text/plain")
 
@@ -119,9 +141,15 @@ def make_handler(token: str, port: int):
                 return self.reply(403, b"forbidden", "text/plain")
             try:
                 size = int(self.headers.get("Content-Length", 0))
-                if not 0 < size <= MAX_BODY:
+                if not 0 < size <= (MAX_PROGRESS if self.path == "/save" else MAX_BODY):
                     raise ValueError("bad size")
                 body = json.loads(self.rfile.read(size))
+                if self.path == "/save":
+                    if not isinstance(body, dict):
+                        raise TypeError("progress must be an object")
+                    with lock:
+                        write_progress(body, progress)
+                    return self.reply(200, b"{}", "application/json")
                 snippet, code = by_id[body["id"]], str(body["code"])
             except (ValueError, KeyError, TypeError):
                 return self.reply(400, b"bad request", "text/plain")

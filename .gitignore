@@ -2,3 +2,5 @@ __pycache__/
 .pytest_cache/
 .venv/
 reading/
+progress.json
+progress.tmp

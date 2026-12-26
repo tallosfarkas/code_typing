@@ -35,7 +35,7 @@ If you pass **From memory** without looking, the earlier steps are ticked off to
 
 **Next up** opens a due review, then whatever you've started, then the basics. After that it mixes the topics. **Symbols** drills the symbols you miss or hesitate on most.
 
-Progress is saved in your browser, so keep to the same browser and port.
+Your progress is saved after every keystroke and answer, to `progress.json` in this folder (Git ignores it). Back that file up to keep your progress, or copy it to another computer. If you open the app in a different browser, it still picks up where you left off.
 
 The app only listens on your own computer. It runs the code you type with your normal user rights, just as `python file.py` would.
 

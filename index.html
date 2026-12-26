@@ -54,6 +54,7 @@ kbd { font: inherit; background: var(--panel); border: 1px solid var(--line); bo
 </nav>
 <main id="main"></main>
 <script id="data" type="application/json">__DATA__</script>
+<script id="progress" type="application/json">__PROGRESS__</script>
 <script>
 "use strict";
 const { token, snippets } = JSON.parse(document.getElementById("data").textContent);
@@ -78,9 +79,27 @@ const LAYOUTS = {
 const FRAGMENTS = ['df["ret"]', "x[1:-1]", "{k: v}", "f(*args, **kwargs)", "a != b", "(a >= 5) & (b > 0)", "~mask", "a | b", "x ** 2", "-> None:", "@dataclass", "d[-1]", 'f"{x:.2f}"', "i += 1", "__init__", "[[0, 1], [2, 3]]", "w @ r", "n % 2 == 0", "lambda x: x / 2", "# TODO", '{"a": [1, 2]}', "x <= 1e-6", "a_b = (c, d)", "df.loc[:, cols]", "'\\n'", "r'\\d+'", "total -= cost", "{*a, *b}", "dict[str, float]", "10 // 3", "y = a + b * x", "if x := f():"];
 
 const KEY = "quant-typing-v1";
+// Progress lives in progress.json next to app.py, with a copy in the browser.
+// Whichever was saved last wins, so older browser-only progress moves into the file.
 let store = { layout: "", stats: {}, chars: {} };
-try { store = { ...store, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* first visit or unreadable */ }
-const save = () => localStorage.setItem(KEY, JSON.stringify(store));
+{
+  let local = null, file = null;
+  try { local = JSON.parse(localStorage.getItem(KEY)); } catch { /* first visit or unreadable */ }
+  try { file = JSON.parse($("progress").textContent); } catch { /* no file yet */ }
+  const newest = [file, local].filter((x) => x && typeof x === "object").sort((a, b) => (b.saved ?? 0) - (a.saved ?? 0))[0];
+  store = { ...store, ...newest };
+}
+let saveTimer = 0;
+const flush = (keepalive = false) => {
+  clearTimeout(saveTimer); saveTimer = 0;
+  fetch("/save", { method: "POST", keepalive, headers: { "Content-Type": "application/json", "X-Token": token }, body: JSON.stringify(store) }).catch(() => { /* the browser copy still has it */ });
+};
+const save = () => {
+  store.saved = Date.now();
+  try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* storage blocked */ }
+  clearTimeout(saveTimer); saveTimer = setTimeout(flush, 400);
+};
+addEventListener("pagehide", () => { if (saveTimer) flush(true); });
 const stat = (id) => store.stats[id] ??= {};
 const plain = (code) => code.replace(/«(.*?)»/g, "$1");
 let current = null, stage = "copy";
@@ -194,6 +213,7 @@ function typing(text, finished) {
     rec.n++; if (wrong) rec.miss++;
     if (last && now - last < 3000) { rec.ms += now - last; rec.timed++; }
     typed++; last = now; wrong = false;
+    save();
     spans[pos++].classList.add("done");
     // After Enter, jump over blank lines and the indentation of the next line.
     if (want === "\n") while (/[ \n]/.test(text[pos] ?? "x")) spans[pos++].classList.add("done");
@@ -271,7 +291,15 @@ function fill(s) {
   const reveal = el("button", { textContent: "Show answers", onclick: () => { shown = true; inputs.forEach((b, i) => (b.value = parts[2 * i + 1])); } });
   const box = el("div", { className: "box" }, pre);
   box.addEventListener("keydown", runKey(btn));
-  main.append(box, el("div", { className: "row" }, btn, reveal, el("span", { className: "dim", textContent: "np and pd are already imported" })), out);
+  // Enter moves to the next blank, and on the last one runs the tests.
+  box.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.defaultPrevented || e.isComposing || e.shiftKey || e.altKey) return;
+    const i = inputs.indexOf(e.target);
+    if (i < 0) return;
+    e.preventDefault();
+    i + 1 < inputs.length ? inputs[i + 1].focus() : btn.click();
+  });
+  main.append(box, el("div", { className: "row" }, btn, reveal, el("span", { className: "dim", textContent: "Enter goes to the next blank. np and pd are already imported." })), out);
   inputs[0].focus();
 }
 
@@ -417,6 +445,7 @@ $("layout").value = store.layout;
 $("layout").onchange = (e) => { store.layout = e.target.value; save(); current ? open(current, stage) : symbols(); };
 $("next").onclick = next;
 $("symbols").onclick = symbols;
+save();
 next();
 </script>
 </body>

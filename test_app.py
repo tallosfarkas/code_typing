@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from app import ROOT, load_snippets, run_code
+from app import ROOT, load_snippets, make_handler, run_code
 
 ALL = load_snippets()
 BUGS = [s for s in ALL if s["bug"]]
@@ -87,3 +87,35 @@ def test_early_exit_is_not_a_pass():
 def test_snippets_are_typeable():
     for s in ALL:
         assert plain(s["code"]).isascii() and "\t" not in s["code"], s["id"]
+
+
+def test_progress_is_saved_to_a_file(tmp_path):
+    import json
+    import threading
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    file = tmp_path / "progress.json"
+    server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler("tok", 0, file))
+    port = server.server_address[1]
+    server.RequestHandlerClass = make_handler("tok", port, file)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{port}"
+
+    def post(path, body, token="tok"):
+        req = urllib.request.Request(url + path, json.dumps(body).encode(), {"X-Token": token, "Content-Type": "application/json"})
+        try:
+            return urllib.request.urlopen(req).status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    try:
+        assert 'id="progress" type="application/json">null<' in urllib.request.urlopen(url).read().decode()
+        assert post("/save", {"layout": "us"}, token="wrong") == 403
+        assert post("/save", [1, 2]) == 400
+        assert post("/save", {"layout": "us", "note": "</script>"}) == 200
+        assert json.loads(file.read_text())["layout"] == "us"
+        page = urllib.request.urlopen(url).read().decode()
+        assert '"layout": "us"' in page and "</script>\"" not in page
+    finally:
+        server.shutdown()
