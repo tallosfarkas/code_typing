@@ -19,18 +19,18 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
-The page opens at http://127.0.0.1:8765. Choose your keyboard layout first. An on-screen keyboard then shows which key and finger comes next, so you don't need to look down. For a US layout on a Hungarian or German keyboard, choose **US on an ISO keyboard**.
+The page opens at http://127.0.0.1:8765. Choose your keyboard layout first; in Chrome it is often detected for you. An on-screen keyboard with shadow hands then shows which finger reaches for which key, so you don't need to look down. For a US layout on a Hungarian or German keyboard (Enter taller than it is wide), choose **US on an ISO keyboard**.
 
 ## How it works
 
 ### Touch typing
 
-Each day, **Next up** starts with a warm-up of three short rounds: Python words, symbols, and a few lines of real code. The words and symbols are picked from the keys you miss or hesitate on most. You can skip it for the day.
+Each day, **Next up** starts with a warm-up of four short rounds. The first is a **daily check** without any help, so you see what stuck; the Progress charts follow it. Then come Python words, symbols, and **weak spots**: lines of real code with the keys and key pairs (such as `):` or `[i`) you miss or hesitate on most. You can skip the warm-up for the day.
 
-- **Finger guide**: the next key lights up, with Shift or AltGr/Option where needed. Keys are coloured by finger, and F and J are marked. Turn it off under the layout menu once you no longer need it.
+- **Finger guide**: shadow hands rest on the home row and the finger that types the next key reaches for it, with Shift or AltGr/Option where needed. Keys are coloured by finger. By default (**When I need it**) it helps only with keys you don't know yet, and otherwise after a slip or a pause of 1.5 seconds. You can also set it to **Always** or **Never**. [LEARN.md](LEARN.md) explains why it steps back.
 - **Strict typing** (on by default): a wrong key stays wrong and you carry on, as in a real typing test, and WPM counts only correct keys. To pass, you also need a steady rhythm: no more than 3 pauses of over 2 seconds in the middle of a line. With it off, you must press the right key before you can move on.
-- **Speed test**: 1 or 3 minutes of real Python, against a WPM goal you set.
-- **Progress**: your streak, minutes today against your daily goal, your level, daily WPM and accuracy charts, and a keyboard heat map of where you miss.
+- **Speed test**: 1 or 3 minutes of real Python without help, against a WPM goal you set.
+- **Progress**: your streak, minutes today against your daily goal, your level, daily WPM and accuracy charts, and a keyboard heat map of where you miss, and your weakest key pairs.
 
 ### Python
 

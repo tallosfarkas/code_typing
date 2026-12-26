@@ -18,6 +18,21 @@ Two studies on AI are worth knowing:
 - Nearly 1,000 school students practised maths with a plain chatbot. They did better while they had it, and [17% worse than the control group](https://knowledge.wharton.upenn.edu/article/without-guardrails-generative-ai-can-harm-education) in the exam without it. A version with safeguards did no such harm.
 - 52 mostly junior software engineers learned a new Python library. Those with AI help [understood less and were worse at reading and debugging code](https://arxiv.org/abs/2601.20245v1), and on average were not significantly faster. Those who used AI while still thinking for themselves kept what they learned. This one is a preprint.
 
+## How the typing practice works
+
+| What the app does | Why | How good is the evidence? |
+|---|---|---|
+| Short sessions, best done daily | Postal workers who [learned a keyboard](https://scilit.net/publications/9a4148ab61a880e040a7074decb6d64f) in one or two sessions a day of one or two hours learned worst with the most hours per day | Good: a direct typing experiment, but with sessions longer than these |
+| Hard keys are mixed, not drilled one by one | In a [key-press experiment](https://sites.lifesci.ucla.edu/psych-bjorklab/wp-content/uploads/sites/13/2016/07/Simon_RBjork_2002.pdf), mixed practice felt worse but was remembered better the next day | Good for short key sequences, not tested on whole typing courses |
+| The finger guide steps back once you know a key | People can come to [depend on constant feedback](https://www.doi.org/10.3758/S13423-012-0333-8) while practising | Moderate, and it doesn't hold for every task |
+| Each key always gets the same finger | Consistent fingers and still hands [went with faster typing](https://userinterfaces.aalto.fi/how-we-type) | Moderate: 30 people, observed only |
+| A nudge to go faster, but only when accuracy is high | Faster typists [make fewer mistakes](https://userinterfaces.aalto.fi/136Mkeystrokes/), and [aiming for speed went with being faster](https://www.humanw.tu-darmstadt.de/media/orgpsy/keithericsson2007_preprint.pdf) | Moderate: observed only. The 95% and 98% limits are my choice |
+| Practice picks your weakest keys and pairs | Practice goes where you lose the most | Sensible, but I found no direct test |
+
+Be realistic about the ten-finger system: self-taught typists with fewer fingers [can be just as fast](https://userinterfaces.aalto.fi/how-we-type). What you gain is mainly that your eyes stay on the code.
+
+You will probably get slower before you get faster. Judge your progress by the daily check, not by how a round feels.
+
 ## Rules for using AI
 
 **While learning (this app and the project below): no AI.** Use the error message, the official documentation and a debugger.
@@ -33,7 +48,7 @@ Two studies on AI are worth knowing:
 
 | When | What |
 |---|---|
-| Daily, 20 minutes | **Next up**: the 3-round typing warm-up, then the lessons. A speed test once a week |
+| Daily, 20 minutes | **Next up**: the 4-round typing warm-up, then the lessons. A speed test once a week |
 | Weekend, 60 to 90 minutes | One step of the project below |
 
 Already know a topic? Go straight to **From memory**. If you pass without looking, the earlier steps are ticked off too.
