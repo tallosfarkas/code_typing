@@ -38,6 +38,7 @@ pre { margin: 0; white-space: pre; font-size: inherit; tab-size: 4; }
 .box input, .field input { font-size: inherit; color: inherit; background: var(--bg); border: 0; border-bottom: 2px solid var(--accent); padding: 0 4px; }
 #editor { width: 100%; min-height: 320px; background: transparent; color: inherit; border: 0; outline: 0; resize: vertical; font-size: 16px; line-height: 1.6; white-space: pre; overflow-x: auto; display: block; }
 .out { margin-top: 14px; } .out pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.note { width: 100%; max-width: 72ch; display: block; margin: 6px 0; padding: 8px 10px; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; } a { color: var(--accent); }
 .good { color: var(--accent); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; }
 kbd { font: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; }
 #hint { min-height: 28px; } table { border-collapse: collapse; } td, th { text-align: left; padding: 4px 18px 4px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
@@ -59,7 +60,9 @@ const { token, snippets } = JSON.parse(document.getElementById("data").textConte
 const $ = (id) => document.getElementById(id);
 const main = $("main");
 const STAGES = [["copy", "Copy"], ["fill", "Fill in"], ["recall", "From memory"]];
-const stagesOf = (s) => (s.learn ? [["learn", "Learn"], ...STAGES] : STAGES);
+const stagesOf = (s) => s.bug ? [["fix", "Find the bug"]]
+  : [...(s.learn ? [["learn", "Learn"]] : []), ...STAGES, ...(s.read.file ? [["read", "Read real code"]] : [])];
+const reviewStage = (s) => (s.bug ? "fix" : "recall");
 const DAYS = [1, 3, 7, 14, 30], DAY = 864e5, TARGET = 95;
 
 // How to type each symbol. Keys left out sit unshifted or are layout-obvious.
@@ -105,7 +108,8 @@ function drawList() {
 function open(s, wanted) {
   const st = stat(s.id);
   current = s;
-  stage = wanted ?? (stagesOf(s).find(([k]) => !st[k])?.[0] || "recall");
+  if (!wanted && st.due <= Date.now()) wanted = reviewStage(s);
+  stage = wanted ?? (stagesOf(s).find(([k]) => !st[k])?.[0] || reviewStage(s));
   drawList();
   const tabs = el("div", { className: "row tabs" }, ...stagesOf(s).map(([k, name], i) =>
     el("button", { textContent: `${i + 1} ${name}` + (st[k] ? " ✓" : ""), "aria-pressed": String(k === stage), onclick: () => open(s, k) })));
@@ -113,7 +117,7 @@ function open(s, wanted) {
   if (stage !== "learn") main.append(el("p", { textContent: s.prompt }));
   if (s.r && stage !== "learn") main.append(el("p", { className: "dim" }, "In R: ", el("code", { textContent: s.r })));
   main.append(tabs);
-  ({ learn: () => learn(s), copy: () => typing(plain(s.code), (r) => copyDone(s, r)), fill: () => fill(s), recall: () => recall(s) })[stage]();
+  ({ learn: () => learn(s), copy: () => typing(plain(s.code), (r) => copyDone(s, r)), fill: () => fill(s), recall: () => recall(s), fix: () => fix(s), read: () => read(s) })[stage]();
 }
 
 // ---------- learn ----------
@@ -274,32 +278,51 @@ function fill(s) {
 function recall(s) {
   let peeked = false;
   const code = plain(s.code);
-  const ed = el("textarea", { id: "editor", spellcheck: false, autocapitalize: "off", "aria-label": "Your code" });
+  const ed = editor(() => btn);
   // Start from the names and types the tests rely on, never from the body.
   ed.value = (code.match(/^(?:@.*\n)?def \w+\([\s\S]*?\)(?: -> .*)?:$/m)?.[0].replace(/^@.*\n/, "") ?? code.match(/^class .*$/m)[0]) + "\n    ";
   const { btn, out } = runner(s, () => ed.value, () => {
     const st = stat(s.id);
     if (peeked) return [el("p", { className: "dim", textContent: "You looked at the solution, so this one isn't ticked off yet." }), el("button", { className: "main", textContent: "Try again", onclick: () => open(s, "recall") })];
-    // Only a review that was due moves the interval on.
-    if (!st.recall || st.due <= Date.now()) {
-      st.level = st.recall ? Math.min((st.level ?? 0) + 1, DAYS.length - 1) : 0;
-      st.recall = true;
-      st.due = Date.now() + DAYS[st.level] * DAY;
-    }
-    const days = Math.max(1, Math.ceil((st.due - Date.now()) / DAY));
-    return [el("p", { className: "dim", textContent: `Next review in ${days} day${days > 1 ? "s" : ""}.` }), el("button", { className: "main", textContent: "Next up", onclick: next })];
+    // Writing it unaided proves the earlier steps, so known topics can be tested out.
+    for (const [k] of stagesOf(s)) if (k !== "read") st[k] ??= k !== "recall";
+    const when = schedule(st, "recall");
+    const more = s.read.file && !st.read ? el("button", { className: "main", textContent: "See it in a real project", onclick: () => open(s, "read") }) : el("button", { className: "main", textContent: "Next up", onclick: next });
+    return [when, more];
   });
   const sol = el("div", { className: "box", hidden: true }, el("pre", { textContent: code }));
   const peek = el("button", { textContent: "Show solution", onclick: () => {
     sol.hidden = !sol.hidden; peek.textContent = sol.hidden ? "Show solution" : "Hide solution";
-    const st = stat(s.id);
-    if (!peeked && st.recall && st.due <= Date.now()) { st.level = 0; st.due = Date.now(); delete st.recall; save(); drawList(); }
+    if (!peeked) forgot(s, "recall");
     peeked = true;
   } });
+  main.append(el("div", { className: "box" }, ed), el("div", { className: "row" }, btn, peek, el("span", { className: "dim", textContent: "np and pd are already imported. Ctrl+Enter runs the tests." })), out, sol);
+  ed.focus();
+  ed.setSelectionRange(ed.value.length, ed.value.length);
+}
+
+// Only a review that was due moves the interval on.
+function schedule(st, key) {
+  if (!st[key] || st.due <= Date.now()) {
+    st.level = st[key] ? Math.min((st.level ?? 0) + 1, DAYS.length - 1) : 0;
+    st[key] = true;
+    st.due = Date.now() + DAYS[st.level] * DAY;
+  }
+  const days = Math.max(1, Math.ceil((st.due - Date.now()) / DAY));
+  return el("p", { className: "dim", textContent: `Next review in ${days} day${days > 1 ? "s" : ""}.` });
+}
+// Looking up a solution during a due review starts its intervals again.
+function forgot(s, key) {
+  const st = stat(s.id);
+  if (st[key] && st.due <= Date.now()) { st.level = 0; st.due = Date.now(); st[key] = false; save(); drawList(); }
+}
+
+function editor(btn) {
+  const ed = el("textarea", { id: "editor", spellcheck: false, autocapitalize: "off", "aria-label": "Your code" });
   const insert = (t) => { ed.setRangeText(t, ed.selectionStart, ed.selectionEnd, "end"); };
   let escaped = false;
   ed.addEventListener("keydown", (e) => {
-    runKey(btn)(e);
+    runKey(btn())(e);
     if (e.defaultPrevented) return;
     if (e.key === "Escape") { escaped = true; return; }
     const before = ed.value.slice(0, ed.selectionStart), line = before.slice(before.lastIndexOf("\n") + 1);
@@ -308,9 +331,47 @@ function recall(s) {
     else if (e.key === "Backspace" && ed.selectionStart === ed.selectionEnd && /^ +$/.test(line)) { e.preventDefault(); ed.setSelectionRange(ed.selectionStart - ((line.length - 1) % 4 + 1), ed.selectionStart); insert(""); }
     if (e.key !== "Shift") escaped = false;
   });
-  main.append(el("div", { className: "box" }, ed), el("div", { className: "row" }, btn, peek, el("span", { className: "dim", textContent: "np and pd are already imported. Ctrl+Enter runs the tests." })), out, sol);
-  ed.focus();
-  ed.setSelectionRange(ed.value.length, ed.value.length);
+  return ed;
+}
+
+// ---------- bug hunt ----------
+function fix(s) {
+  let peeked = false;
+  const ed = editor(() => btn);
+  ed.value = s.bug;
+  const note = el("textarea", { id: "note", className: "note", rows: 2 });
+  const warn = el("p", { className: "bad", hidden: true, textContent: "Write down what you think is wrong first. A guess is fine." });
+  const { btn, out } = runner(s, () => ed.value, () => {
+    const again = el("button", { className: "main", textContent: "Try again", onclick: () => open(s, "fix") });
+    if (peeked) return [el("p", { className: "dim", textContent: "You looked at the solution, so this one isn't ticked off yet." }), again];
+    return [el("p", {}, el("strong", { textContent: "You wrote: " }), note.value), el("p", {}, el("strong", { textContent: "What was wrong: " }), s.why),
+      schedule(stat(s.id), "fix"), el("button", { className: "main", textContent: "Next up", onclick: next })];
+  });
+  const run = btn.onclick;
+  btn.onclick = () => { warn.hidden = !!note.value.trim(); warn.hidden ? run() : note.focus(); };
+  const sol = el("div", { hidden: true }, el("p", { textContent: s.why }), el("div", { className: "box" }, el("pre", { textContent: s.code })));
+  const peek = el("button", { textContent: "Show solution", onclick: () => { if (!peeked) forgot(s, "fix"); peeked = true; sol.hidden = false; } });
+  main.append(el("p", { className: "dim", textContent: "This code runs without an error, but it is wrong. Read it before you run anything." }), el("div", { className: "box" }, ed),
+    el("label", { htmlFor: "note", textContent: "What is wrong, in one sentence?" }), note, warn, el("div", { className: "row" }, btn, peek), out, sol);
+  note.focus();
+}
+
+// ---------- read real code ----------
+function read(s) {
+  const r = s.read, st = stat(s.id);
+  const note = el("textarea", { id: "note", className: "note", rows: 5, value: st.answer ?? "" });
+  const out = el("div", { className: "out", "aria-live": "polite" });
+  const check = el("button", { className: "main", textContent: "Compare answers", onclick: () => {
+    if (note.value.trim().length < 40) return out.replaceChildren(el("p", { className: "bad", textContent: "Write a real answer first, two or three sentences. That is where the learning happens." })), note.focus();
+    st.answer = note.value; save();
+    out.replaceChildren(el("h2", { className: "sub", textContent: "One good answer" }), el("p", { textContent: r.answer }), el("div", { className: "row" },
+      el("button", { className: "main", textContent: "I had the main point", onclick: () => { st.read = true; save(); next(); } }),
+      el("button", { textContent: "I missed it", onclick: () => { st.read = false; save(); open(s, "learn"); } })));
+  } });
+  main.append(el("p", {}, "You built the small version. Now find the same idea in a real project: ", el("a", { href: `https://github.com/${r.repo}`, target: "_blank", rel: "noopener", textContent: r.repo }), "."),
+    el("div", { className: "box small" }, el("p", {}, "Open ", el("code", { textContent: `reading/${r.file}` })), el("p", {}, "Search for ", el("code", { textContent: r.find }))),
+    el("p", { className: "dim" }, "No reading folder yet? Run ", el("code", { textContent: "python get_reading.py" }), " once."),
+    el("p", { textContent: r.ask }), el("label", { htmlFor: "note", textContent: "Your answer, in your own words" }), note, el("div", { className: "row" }, check), out);
 }
 
 // ---------- symbols ----------
@@ -336,9 +397,16 @@ function weakTable() {
     ...rows.map(([c, r]) => el("tr", {}, ...[c, `${Math.round(100 * r.miss / r.n)}%`, r.timed ? `${Math.round(r.ms / r.timed)} ms` : "", LAYOUTS[store.layout]?.[1][c] ?? ""].map((t) => el("td", { textContent: t }))))));
 }
 
+const finished = (s) => stagesOf(s).every(([k]) => stat(s.id)[k]);
 function next() {
   const due = snippets.filter((s) => stat(s.id).due <= Date.now()).sort((a, b) => stat(a.id).due - stat(b.id).due)[0];
-  const s = due ?? snippets.find((x) => stagesOf(x).some(([k]) => !stat(x.id)[k]));
+  const share = (list) => list.filter(finished).length / list.length;
+  const todo = snippets.filter((x) => !finished(x));
+  // Finish what was started, then the basics, then mix the topics: the one that is furthest behind comes first.
+  const started = todo.find((x) => stagesOf(x).some(([k]) => stat(x.id)[k]));
+  const basics = todo.find((x) => x.topic.startsWith("Basics"));
+  const topics = [...new Set(todo.map((x) => x.topic))].map((t) => snippets.filter((x) => x.topic === t)).sort((a, b) => share(a) - share(b));
+  const s = due ?? started ?? basics ?? topics[0]?.find((x) => !finished(x));
   if (s) return open(s);
   current = null; drawList();
   main.replaceChildren(el("h2", { textContent: "Nothing due" }), el("p", { textContent: "You've finished every snippet. Practise symbols, or pick any snippet to repeat it." }), weakTable());

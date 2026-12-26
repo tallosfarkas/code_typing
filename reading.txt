@@ -1,0 +1,10 @@
+backtesting==0.6.6
+bt==1.4.1
+cachetools==8.0.5
+cvxportfolio==1.5.1
+httpx==0.29.0
+luigi==3.8.1
+pluggy==1.7.0
+sqlite-utils==4.4
+structlog==26.1.0
+tenacity==9.2.1

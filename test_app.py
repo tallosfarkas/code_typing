@@ -1,9 +1,13 @@
 import re
 from concurrent.futures import ThreadPoolExecutor
 
-from app import load_snippets, run_code
+import pytest
 
-SNIPPETS = load_snippets()
+from app import ROOT, load_snippets, run_code
+
+ALL = load_snippets()
+BUGS = [s for s in ALL if s["bug"]]
+SNIPPETS = [s for s in ALL if not s["bug"]]
 BLANK = re.compile("«(.*?)»")
 
 
@@ -13,8 +17,8 @@ def plain(code):
 
 def test_every_solution_passes_its_tests():
     with ThreadPoolExecutor() as pool:
-        results = list(pool.map(lambda s: run_code(plain(s["code"]), s["tests"]), SNIPPETS))
-    failed = {s["id"]: r["output"] for s, r in zip(SNIPPETS, results) if not r["ok"]}
+        results = list(pool.map(lambda s: run_code(plain(s["code"]), s["tests"]), ALL))
+    failed = {s["id"]: r["output"] for s, r in zip(ALL, results) if not r["ok"]}
     assert not failed
 
 
@@ -55,10 +59,31 @@ def test_look_ahead_is_caught():
         assert not run_code(code.replace(good, bad), by_id[slug]["tests"])["ok"], slug
 
 
+def test_bugs_run_but_give_wrong_results():
+    for s in BUGS:
+        result = run_code(s["bug"], s["tests"])
+        assert not result["ok"], s["id"]
+        assert result["output"].splitlines()[-1].startswith("AssertionError: "), result["output"]
+        assert s["why"], s["id"]
+
+
+def test_reading_steps_point_at_real_code():
+    folder = ROOT / "reading"
+    if not folder.exists():
+        pytest.skip("run get_reading.py first")
+    pinned = (ROOT / "reading.txt").read_text()
+    for s in ALL:
+        if s["read"]:
+            assert s["read"].keys() == {"repo", "package", "file", "find", "ask", "answer"}, s["id"]
+            assert f"{s['read']['package']}==" in pinned
+            text = (folder / s["read"]["file"]).read_text(encoding="utf-8")
+            assert text.count(s["read"]["find"]) >= 1, s["id"]
+
+
 def test_early_exit_is_not_a_pass():
     assert not run_code("import sys; sys.exit(0)", "assert False")["ok"]
 
 
 def test_snippets_are_typeable():
-    for s in SNIPPETS:
+    for s in ALL:
         assert plain(s["code"]).isascii() and "\t" not in s["code"], s["id"]

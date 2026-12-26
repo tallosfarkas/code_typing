@@ -1,0 +1,166 @@
+=== x-lookahead | The strategy that is too good
+prompt: Daily strategy: at each close, go long (1) if today's return was positive, otherwise stay flat (0). The position is held over the next day. Return the strategy's daily returns, with 0 on the first day.
+--- bug
+def strategy_returns(ret: pd.Series) -> pd.Series:
+    position = (ret > 0).astype(int)
+    return position * ret
+--- code
+def strategy_returns(ret: pd.Series) -> pd.Series:
+    position = (ret > 0).astype(int)
+    return position.shift(1, fill_value=0) * ret
+--- why
+Look-ahead bias. The position was decided with today's return and then earned that same return, so it could never lose. Shift the position by one day. A backtest with no losing days is a bug until proven otherwise.
+--- tests
+r = pd.Series([0.01, -0.02, 0.03, 0.04])
+out = strategy_returns(r).tolist()
+assert np.allclose(out, [0, -0.02, 0, 0.04]), f"expected [0, -0.02, 0, 0.04], got {out}"
+
+=== x-groups | Returns across tickers
+prompt: df has the columns date, ticker, price, sorted by ticker and then date. Add a column ret with each ticker's daily return to a copy. A ticker's first day has no return.
+--- bug
+def add_returns(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    out["ret"] = out["price"].pct_change()
+    return out
+--- code
+def add_returns(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    out["ret"] = out.groupby("ticker")["price"].pct_change()
+    return out
+--- why
+Without groupby, the first row of each ticker is compared with the last price of the ticker above it. That gives one absurd return per ticker, hidden among thousands of good ones. Always look at the edges between groups.
+--- tests
+df = pd.DataFrame({"date": [1, 2, 1, 2], "ticker": ["A", "A", "B", "B"], "price": [100.0, 110.0, 10.0, 11.0]})
+out = add_returns(df)["ret"].tolist()
+assert np.allclose(out, [np.nan, 0.1, np.nan, 0.1], equal_nan=True), f"expected [nan, 0.1, nan, 0.1], got {out}"
+
+=== x-leak | Scaling before the split
+prompt: Standardise x for a forecast model. The first n_train values are training data, the rest is the test period. Use only what was known at the end of training.
+--- bug
+def standardise(x: np.ndarray, n_train: int) -> tuple[np.ndarray, np.ndarray]:
+    scaled = (x - x.mean()) / x.std()
+    return scaled[:n_train], scaled[n_train:]
+--- code
+def standardise(x: np.ndarray, n_train: int) -> tuple[np.ndarray, np.ndarray]:
+    train = x[:n_train]
+    scaled = (x - train.mean()) / train.std()
+    return scaled[:n_train], scaled[n_train:]
+--- why
+Data leakage. The mean and the spread were taken from the whole sample, so the training data already contained information about the test period. Fit everything on the training part only, then apply it to both.
+--- tests
+x = np.array([1.0, 3.0, 100.0])
+train, test = standardise(x, 2)
+assert np.allclose(train, [-1, 1]), f"training part: expected [-1, 1], got {train}"
+assert np.allclose(test, [98]), f"test part: expected [98], got {test}"
+
+=== x-duplicates | Exposure that grew overnight
+prompt: positions has ticker and value. sectors has ticker and sector, but its source sometimes repeats a row. Return the total value per sector as a Series.
+--- bug
+def sector_exposure(positions: pd.DataFrame, sectors: pd.DataFrame) -> pd.Series:
+    merged = positions.merge(sectors, on="ticker", how="left")
+    return merged.groupby("sector")["value"].sum()
+--- code
+def sector_exposure(positions: pd.DataFrame, sectors: pd.DataFrame) -> pd.Series:
+    unique = sectors.drop_duplicates()
+    merged = positions.merge(unique, on="ticker", how="left", validate="many_to_one")
+    return merged.groupby("sector")["value"].sum()
+--- why
+Each repeated row in sectors duplicates the matching position, so its value is counted twice, with no error. Remove exact repeats, and add validate="many_to_one" so that a ticker with two different sectors fails loudly. Comparing totals before and after a join catches this too.
+--- tests
+pos = pd.DataFrame({"ticker": ["A", "B"], "value": [100, 50]})
+sec = pd.DataFrame({"ticker": ["A", "B", "A"], "sector": ["Tech", "Energy", "Tech"]})
+out = sector_exposure(pos, sec).to_dict()
+assert out == {"Tech": 100, "Energy": 50}, f"positions are worth 150 in total, but got {out}"
+
+=== x-swallow | The quiet zero
+prompt: Return the portfolio value: shares times price, added up. If a price is missing the number cannot be trusted, so a KeyError must reach the caller.
+--- bug
+def portfolio_value(holdings: dict, prices: dict) -> float:
+    total = 0.0
+    for ticker, shares in holdings.items():
+        try:
+            total += shares * prices[ticker]
+        except Exception:
+            continue
+    return total
+--- code
+def portfolio_value(holdings: dict, prices: dict) -> float:
+    total = 0.0
+    for ticker, shares in holdings.items():
+        total += shares * prices[ticker]
+    return total
+--- why
+The try/except hid the missing price and simply left the position out. The result looks normal and is wrong. "Handling" errors like this makes code seem robust, and it is common in generated code. Only catch an error if you know what to do about it.
+--- tests
+assert portfolio_value({"A": 2}, {"A": 5}) == 10
+try:
+    out = portfolio_value({"A": 2, "B": 1000}, {"A": 5})
+except KeyError:
+    pass
+else:
+    raise AssertionError(f"the price of B is missing, but the function returned {out}")
+
+=== x-compound | The yearly return
+prompt: Return the total return over the period from a list of monthly simple returns.
+--- bug
+def total_return(monthly: list[float]) -> float:
+    total = 0.0
+    for r in monthly:
+        total += r
+    return total
+--- code
+def total_return(monthly: list[float]) -> float:
+    growth = 1.0
+    for r in monthly:
+        growth *= 1 + r
+    return growth - 1
+--- why
+Simple returns multiply over time, they do not add up. After +50% and -50% you are at 1.5 * 0.5 = 0.75, a loss of 25% and not 0%. Log returns are the ones you can add over time.
+--- tests
+out = total_return([0.5, -0.5])
+assert np.isclose(out, -0.25), f"100 becomes 150 and then 75, but got {out}"
+assert total_return([]) == 0
+assert np.isclose(total_return([0.1, 0.1]), 0.21)
+
+=== x-indent | The check that stops too early
+prompt: Return True if no weight is above the limit, otherwise False.
+--- bug
+def within_limit(weights: dict, limit: float) -> bool:
+    for ticker, w in weights.items():
+        if w > limit:
+            return False
+        else:
+            return True
+--- code
+def within_limit(weights: dict, limit: float) -> bool:
+    for ticker, w in weights.items():
+        if w > limit:
+            return False
+    return True
+--- why
+Both branches return, so the loop ends after the first position, whatever comes later. You only know that all weights are fine once you have seen them all, so return True belongs after the loop. A test with one position would never have found this.
+--- tests
+assert within_limit({"A": 0.2}, 0.1) is False
+out = within_limit({"A": 0.05, "B": 0.4}, 0.1)
+assert out is False, f"B is far above the limit, but got {out}"
+assert within_limit({"A": 0.05, "B": 0.1}, 0.1) is True
+assert within_limit({}, 0.1) is True, "an empty portfolio breaks no limit"
+
+=== x-mutate | The scenario that would not go away
+prompt: Return the portfolio value after a price shock (-0.1 means minus 10%). Calling it again with another shock must start from the original prices.
+--- bug
+def shocked_value(df: pd.DataFrame, shock: float) -> float:
+    df["price"] = df["price"] * (1 + shock)
+    return float((df["shares"] * df["price"]).sum())
+--- code
+def shocked_value(df: pd.DataFrame, shock: float) -> float:
+    price = df["price"] * (1 + shock)
+    return float((df["shares"] * price).sum())
+--- why
+The function wrote the shocked prices into the caller's table, so every later calculation started from the wrong prices. Work with a new variable or a copy. A function that returns a result should not also change its input.
+--- tests
+df = pd.DataFrame({"shares": [10], "price": [100.0]})
+a = shocked_value(df, -0.1)
+b = shocked_value(df, 0.0)
+assert np.isclose(a, 900), f"first call: expected 900, got {a}"
+assert np.isclose(b, 1000), f"second call, no shock: expected 1000, got {b}"

@@ -1,0 +1,802 @@
+=== s-core | Separate deciding from doing
+prompt: Write orders_for(targets, holdings): both map ticker to shares. Return a dict of ticker to the number of shares to trade (negative means sell), leaving out tickers with nothing to do. Missing tickers count as 0.
+--- learn
+Every program does two kinds of work. It decides things (which trades do we need?) and it does things (read a file, call a broker, send a mail).
+
+Mix them, and you cannot check a decision without sending an order. So split them:
+
+    prices = load_prices()              # doing
+    orders = orders_for(targets, held)  # deciding
+    broker.send(orders)                 # doing
+
+The middle part takes plain values and returns plain values. It is called a pure function: same input, same output, and nothing else happens. You can test it in a millisecond, without a broker.
+
+People call this "functional core, imperative shell". When code is hard to test, this split is usually what is missing.
+
+Ask of any function: could I run it twice without harm? If not, keep it small and at the edge.
+--- predict
+log = []
+
+def pure(x):
+    return x + 1
+
+def impure(x):
+    log.append(x)
+    return x + 1
+
+pure(1)
+pure(1)
+impure(1)
+impure(1)
+print(len(log))
+--- why
+Only the impure function leaves traces behind, one per call.
+--- answer
+2
+--- code
+def orders_for(targets, holdings):
+    orders = {}
+    for ticker in «targets.keys() | holdings.keys()»:
+        change = «targets.get(ticker, 0) - holdings.get(ticker, 0)»
+        if «change != 0»:
+            orders[ticker] = change
+    return orders
+--- tests
+t, h = {"A": 10, "B": 5}, {"B": 5, "C": 3}
+assert orders_for(t, h) == {"A": 10, "C": -3}
+assert t == {"A": 10, "B": 5} and h == {"B": 5, "C": 3}, "inputs were changed"
+assert orders_for({}, {}) == {}
+--- read
+repo: jd/tenacity
+package: tenacity
+file: tenacity/__init__.py
+find: class Retrying(BaseRetrying):
+ask: Read __call__. The loop asks self.iter(...) what to do next. Which three kinds of answer can come back, and what does the loop do for each? Where is the decision made, and where is the work done?
+answer: DoAttempt: call your function and record its result or its error. DoSleep: wait, then go round again. Anything else: return it, because we are finished. iter() decides (retry? stop? how long to wait?), and the loop does the work (calling and sleeping). The library can therefore reuse the same decisions in its async version, where only the doing differs.
+
+=== s-injection | Hand in what you depend on
+prompt: Write a class Valuer that is given a price source when created. value(holdings) returns the total of shares times source.price(ticker). It must not know where prices come from.
+--- learn
+This function is stuck with Bloomberg:
+
+    def value(holdings):
+        client = BloombergClient()
+        ...
+
+You cannot test it without a terminal, or switch the provider without rewriting it. The fix is to let the caller hand the dependency in:
+
+    valuer = Valuer(BloombergPrices())   # live
+    valuer = Valuer(FakePrices())        # in a test
+
+This is called dependency injection. It is a big name for passing an argument.
+
+`Valuer` only relies on a small promise: the source has a method `price(ticker)`. That promise is the interface. Anything that keeps it will fit.
+
+Rule of thumb: create things at the outer edge of the program and hand them inwards.
+--- predict
+class Fake:
+    def price(self, ticker):
+        return 10
+
+def value(source, shares):
+    return source.price("OMV") * shares
+
+print(value(Fake(), 3))
+--- why
+value() only needs something with a price method. The fake answers 10, and 10 * 3 is 30.
+--- answer
+30
+--- code
+class Valuer:
+    def __init__(self, «source»):
+        «self.source = source»
+
+    def value(self, holdings):
+        total = 0.0
+        for ticker, shares in holdings.items():
+            total += shares * «self.source.price(ticker)»
+        return total
+--- tests
+class Fixed:
+    def __init__(self, prices):
+        self.prices, self.asked = prices, []
+    def price(self, ticker):
+        self.asked.append(ticker)
+        return self.prices[ticker]
+src = Fixed({"A": 2.0, "B": 5.0})
+assert Valuer(src).value({"A": 3, "B": 1}) == 11
+assert sorted(src.asked) == ["A", "B"]
+assert Valuer(Fixed({"A": 1.0})).value({"A": 3}) == 3, "each Valuer uses its own source"
+--- read
+repo: encode/httpx
+package: httpx
+file: httpx/_transports/mock.py
+find: class MockTransport
+ask: httpx is a library for web requests. Compare handle_request here with the empty one in httpx/_transports/base.py. How does this small class let you test code that uses the web without any network? Which promise does it keep?
+answer: The client does not send requests itself. It hands them to a transport, and every transport promises handle_request(request) -> Response. The real one opens a network connection. MockTransport just calls a function you supply and returns its Response. You pass it in with Client(transport=...), and the rest of the client works unchanged.
+
+=== s-pipeline | Chains of steps
+prompt: Write run_chain(steps, state): call each step with the shared dict state, in order. Stop at the first step that returns False and return False. Return True if all of them ran.
+--- learn
+Many systems are a chain: load, clean, compute, report. If every step has the same shape, you can reorder, swap or test steps one at a time.
+
+    def is_month_end(state): ...
+    def pick_stocks(state): ...
+    def set_weights(state): ...
+
+    steps = [is_month_end, pick_stocks, set_weights]
+
+Functions are values in Python. You can put them in a list and call them later, so `steps[0]` is a function and `steps[0](state)` runs it.
+
+The shared `state` is how one step passes results to the next. That is flexible, but it has a price: nothing tells you which step needs what. Get the order wrong and it breaks when it runs, not before.
+--- predict
+steps = [lambda x: x + 1, lambda x: x * 10]
+v = 2
+for s in steps:
+    v = s(v)
+print(v)
+--- why
+2 + 1 is 3, then 3 * 10 is 30. The order of the steps matters.
+--- answer
+30
+--- code
+def run_chain(steps, state):
+    for «step in steps»:
+        if «not step(state)»:
+            return False
+    «return True»
+--- tests
+def add(s):
+    s["n"] += 1
+    return True
+def stop(s):
+    return False
+s = {"n": 0}
+assert run_chain([add, add], s) is True and s["n"] == 2
+assert run_chain([add, stop, add], s) is False and s["n"] == 3
+assert run_chain([], s) is True
+--- read
+repo: pmorissette/bt
+package: bt
+file: bt/core.py
+find: class AlgoStack
+ask: bt is a backtesting library. Read AlgoStack.__call__, and then Strategy.run a little further down. How would you write "only trade at month end" as a step? How does a step that picks stocks tell the next one what it picked?
+answer: A step such as RunMonthly returns False on most days, which stops the stack, so nothing after it runs. Every step gets the strategy itself as target. Results are left in target.temp, a dict that Strategy.run empties at the start of each run. Your run_chain is the first branch of AlgoStack.__call__. The second branch adds steps that must always run, even after a stop.
+
+=== s-registry | Plugins and registries
+prompt: Write a class Registry. register(name) is a decorator that stores a function under name; using a name twice raises ValueError. create(name, *args) calls the stored function.
+--- learn
+You often start with this:
+
+    if kind == "momentum": ...
+    elif kind == "value": ...
+
+Every new strategy means editing the same central function. A registry turns this around. New code announces itself, and the centre never changes:
+
+    @signals.register("momentum")
+    def momentum(prices): ...
+
+A decorator is a function that receives your function. `@deco` above `def f` means `f = deco(f)`. With arguments there is one more layer: `register("x")` returns the decorator, which then receives the function.
+
+This is how pytest finds plugins and how web frameworks map addresses to functions. The idea behind it: open for additions, closed for changes.
+--- predict
+found = []
+
+def mark(f):
+    found.append(f.__name__)
+    return f
+
+@mark
+def alpha():
+    return 1
+
+print(found)
+--- why
+The decorator runs as soon as alpha is defined, even though nobody has called alpha yet.
+--- answer
+['alpha']
+--- code
+class Registry:
+    def __init__(self):
+        self.items = {}
+
+    def register(self, name):
+        if «name in self.items»:
+            raise ValueError(f"{name} is already registered")
+
+        def decorate(func):
+            «self.items[name] = func»
+            «return func»
+
+        «return decorate»
+
+    def create(self, name, *args):
+        return «self.items[name](*args)»
+--- tests
+r = Registry()
+@r.register("double")
+def double(x):
+    return 2 * x
+assert r.create("double", 4) == 8
+assert double(1) == 2, "the decorator must return the function"
+try:
+    r.register("double")(lambda x: x)
+except ValueError:
+    pass
+else:
+    raise AssertionError("a name used twice should raise ValueError")
+assert r.create("double", 1) == 2
+--- read
+repo: pytest-dev/pluggy
+package: pluggy
+file: pluggy/_manager.py
+find: def register(self, plugin
+ask: pluggy is the plugin system behind pytest. register goes through the plugin twice: the first loop only collects and checks, the second one changes things. Why not do both in one loop?
+answer: If a check fails halfway through a single loop, some hooks would already be registered and others not, which leaves the manager in a broken, half-changed state. Checking everything before changing anything means that a failure leaves it as it was. The comment above the loop says so. The same idea returns in database transactions: all or nothing.
+
+=== s-cache | A cache that forgets
+prompt: Write a class LRU(size). get(key) returns the value or None and marks it as just used. put(key, value) stores it. When there are more than size entries, drop the one that was used longest ago.
+--- learn
+A cache keeps results that were slow to get. It trades memory for speed, and it brings two hard questions: what do I throw out when it is full, and when is an entry out of date?
+
+A common answer to the first is LRU: throw out what was least recently used.
+
+An `OrderedDict` remembers the order of its keys, with the oldest at the front:
+
+    d.move_to_end(key)       # now the newest
+    d.popitem(last=False)    # remove the oldest
+
+Python has this ready-made: put `@functools.lru_cache(maxsize=128)` above a function. Build it once yourself so you know what you are using.
+
+The second question is the dangerous one in finance. A cached price is wrong the moment the market moves.
+--- predict
+from collections import OrderedDict
+d = OrderedDict(a=1, b=2, c=3)
+d.move_to_end("a")
+d.popitem(last=False)
+print(list(d))
+--- why
+The order becomes b, c, a. The front one, b, is then removed.
+--- answer
+['c', 'a']
+--- code
+from collections import OrderedDict
+
+class LRU:
+    def __init__(self, size):
+        self.size = size
+        self.data = OrderedDict()
+
+    def get(self, key):
+        if key not in self.data:
+            return None
+        «self.data.move_to_end(key)»
+        return self.data[key]
+
+    def put(self, key, value):
+        «self.data[key] = value»
+        «self.data.move_to_end(key)»
+        if «len(self.data) > self.size»:
+            «self.data.popitem(last=False)»
+--- tests
+c = LRU(2)
+c.put("a", 1); c.put("b", 2)
+assert c.get("a") == 1
+c.put("c", 3)
+assert c.get("b") is None and c.get("a") == 1 and c.get("c") == 3
+c.put("a", 9); c.put("d", 4)
+assert c.get("a") == 9 and c.get("c") is None, "put also counts as use"
+assert c.get("zzz") is None
+--- read
+repo: tkem/cachetools
+package: cachetools
+file: cachetools/__init__.py
+find: class LRUCache(Cache):
+ask: LRUCache only looks after the order. Find where it is decided that something must be thrown out, in Cache.__setitem__ near the top. How do FIFOCache and LRUCache share that code but still throw out different entries?
+answer: Cache.__setitem__ makes room by calling self.popitem() until the new item fits. It does not know which entry goes. Each subclass answers that with its own popitem: LRUCache removes the first key of an order it updates on every access, FIFOCache the key that was inserted first. The parent owns the when, the child owns the which. This is known as the template method pattern.
+
+=== s-events | Event loops and simulated time
+prompt: Write simulate(prices, decide): walk through prices one bar at a time. First fill the order from the previous bar at today's price, then call decide(history, position), which returns shares to trade. history holds prices up to and including today. Return (cash, position), starting from cash 0.
+--- learn
+A vectorised backtest computes everything at once. It is fast, but time is only implied, so looking into the future is easy.
+
+An event-driven system walks through time instead. Something happens, the parts react, then the next thing happens. Live trading works like this too, so the same strategy code can serve both.
+
+    for each bar:
+        1. fill the orders placed earlier
+        2. show the strategy what is known by now
+        3. collect its new orders for the next bar
+
+The order inside the loop is the whole point. If you decide first and fill at the same price, you trade on a price you could not have acted on.
+
+The price for this safety is speed: a Python loop is much slower than pandas.
+--- predict
+queue = []
+filled = []
+for bar in [1, 2, 3]:
+    filled += queue
+    queue = [bar]
+print(filled)
+--- why
+Each order waits for the next bar. The order from bar 3 never gets filled.
+--- answer
+[1, 2]
+--- code
+def simulate(prices, decide):
+    cash, position, order = 0.0, 0, 0
+    for i, price in enumerate(prices):
+        «cash -= order * price»
+        «position += order»
+        history = «prices[: i + 1]»
+        order = «decide(history, position)»
+    return cash, position
+--- tests
+seen = []
+def buy_once(history, position):
+    seen.append((list(history), position))
+    return 1 if len(history) == 1 else 0
+assert simulate([10, 12, 15], buy_once) == (-12, 1), "fill at the next bar's price"
+assert seen == [([10], 0), ([10, 12], 1), ([10, 12, 15], 1)], "the strategy saw the wrong things"
+--- read
+repo: kernc/backtesting.py
+package: backtesting
+file: backtesting/backtesting.py
+find: # Handle orders processing and broker stuff
+ask: In this loop, what happens first: broker.next() or strategy.next()? Why does that order matter? Also find the two lines above it that stop the strategy from seeing future data.
+answer: broker.next() comes first. It fills orders placed on earlier bars, and only then does the strategy see the current bar and place new ones. An order therefore fills on the next bar at the earliest. data._set_length(i + 1) and the slice indicator[..., :i + 1] cut off everything after the current bar, so the strategy cannot look ahead even by accident.
+
+=== s-state | State machines
+prompt: Write a class Order that starts in state "new". move(state) changes it if the move is allowed, otherwise it raises ValueError and nothing changes. Allowed: new to sent or cancelled, and sent to filled or cancelled.
+--- learn
+An order can be new, sent, filled or cancelled. With loose flags like `is_sent` and `is_filled` you can end up with impossible mixes, such as cancelled and filled.
+
+A state machine says: there is exactly one state at a time, and only these moves are legal. Write the rules down as data:
+
+    ALLOWED = {
+        "new": {"sent", "cancelled"},
+        "sent": {"filled", "cancelled"},
+    }
+
+Now the rules sit in one place, you can read them at a glance, and an illegal move fails loudly instead of corrupting your books.
+
+Whenever something has a life cycle (orders, payments, jobs, trades), draw its states and arrows on paper before you code.
+--- predict
+nxt = {"red": "green", "green": "amber", "amber": "red"}
+s = "red"
+for _ in range(4):
+    s = nxt[s]
+print(s)
+--- why
+green, amber, red, green. After three moves it is back at the start.
+--- answer
+green
+--- code
+class Order:
+    ALLOWED = {
+        "new": {"sent", "cancelled"},
+        "sent": «{"filled", "cancelled"}»,
+    }
+
+    def __init__(self):
+        self.state = «"new"»
+
+    def move(self, state):
+        if state not in «self.ALLOWED.get(self.state, set())»:
+            raise ValueError(f"cannot go from {self.state} to {state}")
+        «self.state = state»
+--- tests
+o = Order()
+assert o.state == "new"
+o.move("sent"); o.move("filled")
+assert o.state == "filled"
+for start, bad in [([], "filled"), (["cancelled"], "sent"), (["sent", "filled"], "cancelled"), (["sent"], "new")]:
+    o = Order()
+    for s in start:
+        o.move(s)
+    before = o.state
+    try:
+        o.move(bad)
+    except ValueError:
+        assert o.state == before
+    else:
+        raise AssertionError(f"{before} to {bad} should not be allowed")
+o = Order(); o.move("sent"); o.move("cancelled")
+--- read
+repo: cvxgrp/cvxportfolio
+package: cvxportfolio
+file: cvxportfolio/simulator.py
+find: def _backtest(self, policy
+ask: This research-grade simulator keeps its state in one variable, h, the holdings including cash. Follow h through the loop. Where does it change, and what can end the loop early?
+answer: Each round passes h into self.simulate(...), which returns h_next, and near the end of the loop h = h_next. So the state of the portfolio lives in one place and is replaced once per period. h is also adjusted when the universe of assets changes. The loop ends early if sum(h) <= 0, which means bankruptcy.
+
+=== s-immutable | Copies instead of changes
+prompt: Write a class Context(**values) with get(key) and bind(**new). bind returns a new Context with the extra values and leaves the original alone.
+--- learn
+If many parts of a program share one object and any of them may change it, you can no longer tell who did what. Those bugs show up far away from their cause.
+
+One cure is to never change the object, and make a new version instead:
+
+    base = Context(app="risk")
+    job = base.bind(fund="A")    # base is untouched
+
+Strings, tuples and frozen dataclasses work this way. So do Git commits and an accounting ledger: you never erase an entry, you add a correcting one.
+
+`{**a, **b}` merges two dicts into a new one, and on a clash the right side wins. In a call, `f(**d)` hands over the dict as named arguments. In a `def`, `**values` collects them into a dict.
+
+The price is some copying, which rarely matters outside of big arrays.
+--- predict
+a = {"x": 1, "y": 2}
+b = {**a, "y": 5}
+print(a["y"], b["y"])
+--- why
+b is a new dict in which y was overwritten. a did not change.
+--- answer
+2 5
+--- code
+class Context:
+    def __init__(self, **values):
+        self._values = values
+
+    def get(self, key):
+        return «self._values[key]»
+
+    def bind(self, **new):
+        merged = «{**self._values, **new}»
+        return «Context(**merged)»
+--- tests
+a = Context(app="risk", env="dev")
+b = a.bind(fund="A", env="live")
+assert (b.get("app"), b.get("fund"), b.get("env")) == ("risk", "A", "live")
+assert a.get("env") == "dev"
+try:
+    a.get("fund")
+except KeyError:
+    pass
+else:
+    raise AssertionError("bind changed the original")
+--- read
+repo: hynek/structlog
+package: structlog
+file: structlog/_base.py
+find: def bind(self
+ask: structlog is a logging library. What does bind return? Now look at unbind: why does it call self.bind() first, before it deletes anything? Which method in this class breaks the pattern?
+answer: bind builds a new logger with a copied context plus the new values. unbind calls bind() with no arguments to get such a copy, and then deletes from the copy, so the original logger keeps its keys. new() is the exception: it calls self._context.clear() on the shared context. Its docstring says it is only needed for special dicts that keep global state.
+
+=== s-idempotent | Safe to run twice
+prompt: Write save_once(path, compute): if the file exists, return False and do not call compute. Otherwise write the text from compute() to path + ".tmp", rename that to path, and return True.
+--- learn
+Nightly jobs crash halfway, and somebody restarts them. Does that send the report twice, or book the trades twice?
+
+An operation is idempotent if running it twice has the same effect as running it once. "Set the position to 100" is. "Add 100" is not.
+
+An easy way there: every step has an output, and you skip the step if the output exists. A restart then picks up where it stopped.
+
+One trap remains. If the job dies while writing, half a file exists and looks finished. So write to a temporary name and rename it at the end:
+
+    os.replace("report.tmp", "report.csv")
+
+On the same disk the rename is atomic: others see either no file or the whole file, never half.
+--- predict
+position = 0
+for _ in range(2):
+    position = 100
+total = 0
+for _ in range(2):
+    total += 100
+print(position, total)
+--- why
+Setting twice gives the same result. Adding twice does not.
+--- answer
+100 200
+--- code
+import os
+
+def save_once(path, compute):
+    if «os.path.exists(path)»:
+        return False
+    text = «compute()»
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    «os.replace(tmp, path)»
+    return True
+--- tests
+calls = []
+def compute():
+    calls.append(1)
+    return "done"
+assert save_once("r.txt", compute) is True
+assert save_once("r.txt", compute) is False
+assert len(calls) == 1 and open("r.txt").read() == "done"
+assert not os.path.exists("r.txt.tmp")
+def broken():
+    raise RuntimeError("crash")
+try:
+    save_once("x.txt", broken)
+except RuntimeError:
+    pass
+assert not os.path.exists("x.txt"), "a crash must not leave a finished-looking file"
+_real, moved = os.replace, []
+os.replace = lambda a, b: (moved.append((a, b, open(a).read())), _real(a, b))
+save_once("y.txt", compute)
+os.replace = _real
+assert moved == [("y.txt.tmp", "y.txt", "done")], "write to .tmp first, then rename"
+--- read
+repo: spotify/luigi
+package: luigi
+file: luigi/task.py
+find: def complete(self):
+ask: Luigi runs data pipelines and was built at Spotify. How does a task know that it is already done? Now open luigi/local_target.py and look at the class atomic_file. Why would this idea be unsafe without it?
+answer: complete() is True when every output of the task exists, so finished tasks are skipped after a restart. That is only safe if a file that exists is also finished. atomic_file writes to a temporary path and moves it into place with os.replace on closing, so a crash never leaves a half-written file under the final name.
+
+=== s-transactions | All or nothing
+prompt: Write transfer(db, src, dst, amount) for a table cash(account, balance). Take amount from src and add it to dst in one transaction. If src would go below 0, raise ValueError and change nothing.
+--- learn
+Moving money takes two steps: subtract here, add there. If the program dies in between, money has vanished. A database transaction makes several steps count as one. Either all of them happen (commit) or none (rollback).
+
+With sqlite3, which comes with Python, the connection does this in a `with` block:
+
+    with db:
+        db.execute("UPDATE ...")
+        db.execute("UPDATE ...")
+
+No error: commit. Any error inside: rollback, and the error carries on upwards.
+
+Note the question marks in the code below. They pass values separately from the SQL text. Never build SQL with f-strings, because a strange input could then change the command itself (SQL injection).
+--- predict
+import sqlite3
+db = sqlite3.connect(":memory:")
+db.execute("CREATE TABLE t (x INT)")
+try:
+    with db:
+        db.execute("INSERT INTO t VALUES (1)")
+        raise RuntimeError
+except RuntimeError:
+    pass
+print(db.execute("SELECT COUNT(*) FROM t").fetchone()[0])
+--- why
+The error inside the with block rolled the insert back, so the table is empty.
+--- answer
+0
+--- code
+def transfer(db, src, dst, amount):
+    sql = "UPDATE cash SET balance = balance + ? WHERE account = ?"
+    «with db»:
+        db.execute(sql, «(-amount, src)»)
+        db.execute(sql, «(amount, dst)»)
+        row = db.execute("SELECT balance FROM cash WHERE account = ?", (src,)).fetchone()
+        if «row[0] < 0»:
+            raise ValueError("not enough cash")
+--- tests
+import sqlite3
+db = sqlite3.connect(":memory:")
+db.execute("CREATE TABLE cash (account TEXT, balance INT)")
+db.execute("INSERT INTO cash VALUES ('A', 100), ('B', 0)")
+db.commit()
+look = lambda: dict(db.execute("SELECT account, balance FROM cash"))
+transfer(db, "A", "B", 30)
+assert look() == {"A": 70, "B": 30}
+assert not db.in_transaction, "the transfer was not committed"
+try:
+    transfer(db, "A", "B", 500)
+except ValueError:
+    pass
+else:
+    raise AssertionError("not enough cash should raise ValueError")
+assert look() == {"A": 70, "B": 30}, "a failed transfer must change nothing"
+--- read
+repo: simonw/sqlite-utils
+package: sqlite-utils
+file: sqlite_utils/db.py
+find: def atomic(self)
+ask: This context manager has two halves, depending on whether a transaction is already open. What does each half do on success and on an error? Why do nested blocks need something different from BEGIN?
+answer: With no transaction open: BEGIN, then COMMIT on success or a rollback on an error. If one is already open, SQLite cannot start another, so it sets a named SAVEPOINT. Success releases it; an error rolls back only to that point. Both halves re-raise the error, so the caller still hears about it. An inner block can therefore fail without destroying the outer one.
+
+=== s-dag | Running jobs in the right order
+prompt: Write run_order(needs): needs maps each job to the list of jobs it depends on. Return a list in which every job comes after everything it needs. A circle raises ValueError.
+--- learn
+Prices must load before returns, and returns before the risk report. Jobs with dependencies form a graph: jobs are the dots, "needs" are the arrows. It must not contain a circle, hence the name DAG, for directed acyclic graph.
+
+You do not write down the order. You write down what each job needs and let the program find an order. Airflow, dbt, make and even spreadsheets work like this.
+
+The usual way is recursion, a function that calls itself: to visit a job, first visit everything it needs, and then add the job itself.
+
+Two notes keep it safe. `done` avoids doing work twice. `active` holds the jobs we are in the middle of. Meeting one of those again means we have walked in a circle.
+--- predict
+def depth(n):
+    if n == 0:
+        return 0
+    return 1 + depth(n - 1)
+
+print(depth(4))
+--- why
+Each call adds 1 and asks the next one, until n is 0 and the chain ends.
+--- answer
+4
+--- code
+def run_order(needs):
+    order, done, active = [], set(), set()
+
+    def visit(job):
+        if «job in done»:
+            return
+        if «job in active»:
+            raise ValueError(f"circle at {job}")
+        active.add(job)
+        for other in «needs.get(job, [])»:
+            «visit(other)»
+        done.add(job)
+        «order.append(job)»
+
+    for job in needs:
+        visit(job)
+    return order
+--- tests
+needs = {"report": ["risk", "returns"], "risk": ["returns"], "returns": ["prices"]}
+out = run_order(needs)
+assert sorted(out) == ["prices", "report", "returns", "risk"]
+for job, before in needs.items():
+    assert all(out.index(b) < out.index(job) for b in before)
+try:
+    run_order({"a": ["b"], "b": ["a"]})
+except ValueError:
+    pass
+else:
+    raise AssertionError("a circle should raise ValueError")
+--- read
+repo: spotify/luigi
+package: luigi
+file: luigi/worker.py
+find: # Verify that all the tasks are fulfilled!
+ask: The scheduler has already put the tasks in order. Even so, what does the worker check right before it runs one? What happens after the run if the task's outputs are still missing? Why check twice?
+answer: It goes through task.deps() again, collects those that are not complete and raises "Unfulfilled dependency at run time". After running, it calls check_complete on the task itself and raises if that is still False. Time passes between planning and running, and files can disappear or a task can end without having written anything. The worker trusts what it can see, not what the plan promised.
+
+=== s-tree | Trees of parts
+prompt: Write two classes with the same method value(prices). Holding(ticker, shares) is a single position. Portfolio(children) adds up its children, which can be Holdings or other Portfolios.
+--- learn
+A fund holds stocks, but also other funds, which hold stocks. Folders contain files and folders. For these nested structures there is a simple trick: give the single thing and the group the same method.
+
+    fund.value(prices)       # asks its children
+    holding.value(prices)    # knows the answer
+
+The caller does not need to know which one it has. A group just asks every child, and the children do the same, however deep it goes. This is called the composite pattern.
+
+When two classes offer the same method, Python does not care about their type, only that the method is there. This is known as duck typing.
+--- predict
+def total(x):
+    if isinstance(x, list):
+        return sum(total(y) for y in x)
+    return x
+
+print(total([1, [2, [3]], 4]))
+--- why
+A list asks each of its items, a number is its own answer. 1 + 2 + 3 + 4 is 10.
+--- answer
+10
+--- code
+class Holding:
+    def __init__(self, ticker, shares):
+        self.ticker, self.shares = ticker, shares
+
+    def value(self, prices):
+        return «self.shares * prices[self.ticker]»
+
+class Portfolio:
+    def __init__(self, children):
+        self.children = «children»
+
+    def value(self, prices):
+        return «sum(c.value(prices) for c in self.children)»
+--- tests
+p = {"A": 2, "B": 10}
+eq = Portfolio([Holding("A", 5), Holding("B", 1)])
+assert Portfolio([eq, Holding("B", 3)]).value(p) == 50
+assert Portfolio([]).value(p) == 0
+--- read
+repo: pmorissette/bt
+package: bt
+file: bt/core.py
+find: class Node:
+ask: Read the docstrings of Node and of Strategy (search for "class Strategy(StrategyBase)"), then Strategy.run. What can be a child of a strategy? What does this let you build that a flat list of positions would not?
+answer: Children can be any kind of Node: securities, or other strategies. A strategy runs its own steps and then calls run() on each child. So you can build strategies of strategies, for example an allocator on top that moves money between a momentum and a value strategy, each with its own value and price series.
+
+=== s-lookup | What makes code slow
+prompt: Write match_pairs(a, b): two lists of ids without duplicates. Return the ids of a that are also in b, in the order of a. It has to stay fast with 100,000 ids in each.
+--- learn
+Ask how the work grows when the data grows. This is called big O.
+
+    x in some_list      # looks at one item after the other: O(n)
+    x in some_set       # jumps straight there: O(1)
+
+Checking 100,000 ids against a list of 100,000 takes up to 10 billion comparisons. Against a set it takes about 100,000 lookups. Same result, but minutes versus milliseconds.
+
+The usual suspects: `in` on a list inside a loop, `pd.concat` in a loop (it copies everything each time) and one database query per row.
+
+Measure first with `time.perf_counter()` or `python -m cProfile script.py`. People guess wrong about what is slow. And if it runs once a day in 2 seconds, leave it alone.
+--- predict
+n = 1000
+steps_nested = n * n
+steps_set = n + n
+print(steps_nested // steps_set)
+--- why
+1,000,000 steps against 2,000 is a factor of 500, and it keeps growing with n.
+--- answer
+500
+--- code
+def match_pairs(a, b):
+    known = «set(b)»
+    return «[x for x in a if x in known]»
+--- tests
+import time
+assert match_pairs([3, 1, 2], [2, 3, 9]) == [3, 2]
+n = 100_000
+start = time.perf_counter()
+assert len(match_pairs(list(range(n)), list(range(n - 1, -1, -1)))) == n
+assert time.perf_counter() - start < 3, "too slow: how does the work grow?"
+
+=== s-race | Two things at once
+prompt: Write a class Counter with add(n) that is safe when several threads call it. Use a lock. The current count is in the attribute value.
+--- learn
+Threads run several things side by side, for example downloading 50 files. Python switches between them whenever it likes, even in the middle of this line:
+
+    self.value += 1     # read, add, write: three steps
+
+If two threads both read 5, both write 6, and one update is lost. This is a race condition. It appears rarely and never when you are looking.
+
+A lock lets only one thread in at a time:
+
+    with self.lock:
+        self.value += 1
+
+Hold it briefly. Slow work inside a lock makes everyone wait, and two threads that wait for each other's lock wait forever (a deadlock).
+
+Better still, share nothing: give each thread its own input and combine the results at the end. That is what `ThreadPoolExecutor.map` does.
+--- predict
+value = 5
+a = value
+b = value
+value = a + 1
+value = b + 1
+print(value)
+--- why
+This is a race played out slowly. Both read 5 before either wrote, so one of the two updates is lost.
+--- answer
+6
+--- code
+import threading
+
+class Counter:
+    def __init__(self):
+        self.value = 0
+        self.lock = «threading.Lock()»
+
+    def add(self, n):
+        «with self.lock»:
+            «self.value += n»
+--- tests
+import time
+class Slow(Counter):
+    # Makes the gap between reading and writing long enough to be hit every time.
+    @property
+    def value(self):
+        v = self.__dict__.get("_v", 0)
+        time.sleep(0.001)
+        return v
+    @value.setter
+    def value(self, v):
+        self.__dict__["_v"] = v
+c = Slow()
+threads = [threading.Thread(target=lambda: [c.add(1) for _ in range(5)]) for _ in range(8)]
+for t in threads: t.start()
+for t in threads: t.join(10)
+assert c.value == 40, f"updates were lost: {c.value} instead of 40"
+d = Counter()
+d.add(2); d.add(3)
+assert d.value == 5
+--- read
+repo: tkem/cachetools
+package: cachetools
+file: cachetools/_decorator.py
+find: class _LockedMixin
+ask: This wraps a function so its results are cached safely across threads. Which parts run while holding the lock, and which part does not? What is gained by that, and what can happen as a result?
+answer: Looking up the key and storing the result both happen inside the lock. Calling your function happens outside it, so a slow call does not block every other thread. The result is that two threads can miss the same key together and both compute it. The code accepts that extra work. The second one to finish keeps the value that is already stored (cache.setdefault), so everyone ends up with the same object.

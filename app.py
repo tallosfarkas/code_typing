@@ -52,8 +52,9 @@ def load_snippets(folder: Path = ROOT / "snippets") -> list[dict]:
                 "id": slug, "title": title, "topic": topic,
                 "prompt": meta["prompt"], "r": meta.get("r", ""),
                 "code": part["code"], "tests": part["tests"],
-                # Only lessons have these four.
-                **{k: part.get(k, "") for k in ("learn", "predict", "answer", "why")},
+                # Lessons have the first four, bug hunts have why and bug.
+                **{k: part.get(k, "") for k in ("learn", "predict", "answer", "why", "bug")},
+                "read": dict(line.split(": ", 1) for line in part.get("read", "").splitlines()),
             })
     ids = [s["id"] for s in snippets]
     if len(ids) != len(set(ids)):

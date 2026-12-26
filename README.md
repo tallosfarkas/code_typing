@@ -1,6 +1,13 @@
 # Quant Python typing
 
-Learn Python and touch typing together. It starts with 29 basics lessons, followed by 32 snippets for quant work: R to Python, quant, and production code.
+Learn Python and touch typing together. It has four kinds of exercise, 83 in all:
+
+- 29 basics lessons
+- 32 snippets for quant work: R to Python, quant, and production code
+- 14 systems lessons: how larger programs are built
+- 8 bug hunts: code that runs but gives a wrong result
+
+[LEARN.md](LEARN.md) has the study plan, the rules for using AI, the reading list and a project to build.
 
 ## Start
 
@@ -22,7 +29,11 @@ Basics lessons start with **Learn**: a short explanation, then a small program w
 2. **Fill in**: type the missing parts. Any answer that passes the tests counts.
 3. **From memory**: write the whole function. It comes back for review after 1, 3, 7, 14 and 30 days.
 
-**Next up** opens a due review, or else your next unfinished snippet. **Symbols** drills the symbols you miss or hesitate on most.
+All but one of the systems lessons end with **Read real code**: you answer a question about a well-known open-source project, then compare. Download the source for it once with `python get_reading.py`. In a **bug hunt** you write down what is wrong before you can run anything.
+
+If you pass **From memory** without looking, the earlier steps are ticked off too.
+
+**Next up** opens a due review, then whatever you've started, then the basics. After that it mixes the topics. **Symbols** drills the symbols you miss or hesitate on most.
 
 Progress is saved in your browser, so keep to the same browser and port.
 
@@ -44,6 +55,8 @@ assert double(2) == 4
 ```
 
 To make it a lesson, add `--- learn`, `--- predict`, `--- why` and `--- answer` before `--- code`. The answer is one line, exactly as Python prints it. Copy the layout from a file starting with `0`.
+
+For a bug hunt, use `--- bug`, `--- code`, `--- why` and `--- tests`. For a reading step, copy the `--- read` layout from `4_Systems.txt`.
 
 `«»` marks the parts hidden in stage 2. `np` and `pd` are already imported. Don't add confidential code from work.
 
