@@ -41,15 +41,22 @@ pre { margin: 0; white-space: pre; font-size: inherit; tab-size: 4; }
 .note { width: 100%; max-width: 72ch; display: block; margin: 6px 0; padding: 8px 10px; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; } a { color: var(--accent); }
 .good { color: var(--accent); font-weight: 600; } .bad { color: var(--bad); font-weight: 600; }
 kbd { font: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; }
-#hint { min-height: 28px; } table { border-collapse: collapse; } td, th { text-align: left; padding: 4px 18px 4px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+#hint { min-height: 28px; }
+.dock { position: sticky; bottom: 0; background: var(--bg); padding-bottom: 8px; } .dock .row { margin: 10px 0 6px; }
+.guided span { scroll-margin: 40px 0 360px; }
+.hands { display: block; width: 100%; max-width: 640px; max-height: 42vh; margin: 0 auto; }
+.cap rect { fill: var(--panel); stroke: var(--line); } .cap text { fill: var(--dim); font-size: 13px; text-anchor: middle; } .bump { stroke: var(--dim); stroke-width: 2; }
+.cap.press rect { fill: var(--accent); stroke: var(--accent); } .cap.press text { fill: var(--on-accent); font-weight: 700; } .cap.press .bump { stroke: var(--on-accent); }
+.finger { fill: none; stroke: var(--ink); stroke-linecap: round; } .palm { fill: var(--ink); } .rest { opacity: .13; } .active { opacity: .38; } .active .finger { stroke: var(--accent); } table { border-collapse: collapse; } td, th { text-align: left; padding: 4px 18px 4px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) { body { display: block; } nav { height: auto; max-height: 40vh; position: static; border-right: 0; border-bottom: 1px solid var(--line); } main { padding: 18px 16px 40px; } }
 </style>
 </head>
 <body>
 <nav aria-label="Snippets">
   <h1>Quant Python typing</h1>
-  <div class="row" style="margin:0 8px"><button class="main" id="next">Next up</button><button id="symbols">Symbols</button></div>
+  <div class="row" style="margin:0 8px"><button class="main" id="next">Next up</button><button id="practice">Typing</button></div>
   <div style="margin:12px 8px 0"><label class="dim" for="layout">Keyboard</label><br><select id="layout"></select></div>
+  <div style="margin:8px 8px 0"><label class="dim" for="hands">Finger guide</label><br><select id="hands"><option value="fade">When I need it</option><option value="always">Always</option><option value="off">Never</option></select></div>
   <div id="list"></div>
 </nav>
 <main id="main"></main>
@@ -68,18 +75,22 @@ const DAYS = [1, 3, 7, 14, 30], DAY = 864e5, TARGET = 95;
 // How to type each symbol. Keys left out sit unshifted or are layout-obvious.
 const digits = (mod, s) => Object.fromEntries([...s].map((c, i) => [c, `${mod}+${(i + 1) % 10}`]).filter(([c]) => c !== " "));
 const DE = { ...digits("Shift", `!"  %&/()=`), "$": "Shift+4", "?": "Shift+ß", "*": "Shift++", "'": "Shift+#", "_": "Shift+-", ":": "Shift+.", ";": "Shift+,", ">": "Shift+<" };
+const US = { ...digits("Shift", "!@#$%^&*()"), "_": "Shift+-", "+": "Shift+=", "{": "Shift+[", "}": "Shift+]", "|": "Shift+\\", ":": "Shift+;", '"': "Shift+'", "<": "Shift+,", ">": "Shift+.", "?": "Shift+/", "~": "Shift+`" };
 const LAYOUTS = {
   "": ["Choose layout…", {}],
   deWin: ["German/Austrian (Windows, Linux)", { ...DE, "{": "AltGr+7", "[": "AltGr+8", "]": "AltGr+9", "}": "AltGr+0", "\\": "AltGr+ß", "@": "AltGr+Q", "~": "AltGr++", "|": "AltGr+<" }],
   deMac: ["German/Austrian (Mac)", { ...DE, "[": "Option+5", "]": "Option+6", "|": "Option+7", "{": "Option+8", "}": "Option+9", "\\": "Option+Shift+7", "@": "Option+L", "~": "Option+N, then Space" }],
   huWin: ["Hungarian (Windows)", { ...digits("Shift", `'"+!%/=()`), "?": "Shift+,", ":": "Shift+.", "_": "Shift+-", ";": "AltGr+,", ">": "AltGr+Y", "#": "AltGr+X", "&": "AltGr+C", "@": "AltGr+V", "{": "AltGr+B", "}": "AltGr+N", "[": "AltGr+F", "]": "AltGr+G", "\\": "AltGr+Q", "|": "AltGr+W", "$": "AltGr+É", "*": "AltGr+-", "<": "AltGr+Í", "~": "AltGr+1" }],
-  us: ["US QWERTY", { ...digits("Shift", "!@#$%^&*()"), "_": "Shift+-", "+": "Shift+=", "{": "Shift+[", "}": "Shift+]", "|": "Shift+\\", ":": "Shift+;", '"': "Shift+'", "<": "Shift+,", ">": "Shift+.", "?": "Shift+/", "~": "Shift+`" }],
+  us: ["US, Windows", US],
+  usMac: ["US, Mac", US],
+  usMacIso: ["US, Mac (tall Enter)", US],
 };
 const FRAGMENTS = ['df["ret"]', "x[1:-1]", "{k: v}", "f(*args, **kwargs)", "a != b", "(a >= 5) & (b > 0)", "~mask", "a | b", "x ** 2", "-> None:", "@dataclass", "d[-1]", 'f"{x:.2f}"', "i += 1", "__init__", "[[0, 1], [2, 3]]", "w @ r", "n % 2 == 0", "lambda x: x / 2", "# TODO", '{"a": [1, 2]}', "x <= 1e-6", "a_b = (c, d)", "df.loc[:, cols]", "'\\n'", "r'\\d+'", "total -= cost", "{*a, *b}", "dict[str, float]", "10 // 3", "y = a + b * x", "if x := f():"];
 
 const KEY = "quant-typing-v1";
 let store = { layout: "", stats: {}, chars: {} };
 try { store = { ...store, ...JSON.parse(localStorage.getItem(KEY)) }; } catch { /* first visit or unreadable */ }
+store.pairs ??= {}; store.checks ??= [];
 const save = () => localStorage.setItem(KEY, JSON.stringify(store));
 const stat = (id) => store.stats[id] ??= {};
 const plain = (code) => code.replace(/«(.*?)»/g, "$1");
@@ -157,8 +168,133 @@ function learn(s) {
   scrollTo(0, 0);
 }
 
+// ---------- keyboard and hands ----------
+// Unshifted keys of each row, from the key left of 1 to the last one before Enter.
+const ROWS = {
+  de: ["^1234567890ß´", "qwertzuiopü+", "asdfghjklöä#", "<yxcvbnm,.-"],
+  hu: ["0123456789öüó", "qwertzuiopőú", "asdfghjkléáű", "íyxcvbnm,.-"],
+  us: ["`1234567890-=", "qwertyuiop[]\\", "asdfghjkl;'", "zxcvbnm,./"],
+  // A European Mac set to US: the ` key sits left of Z and \ left of Enter.
+  usMacIso: ["§1234567890-=", "qwertyuiop[]", "asdfghjkl;'\\", "`zxcvbnm,./"],
+};
+// Fingers 0 to 7 run from the left little finger to the right one; 8 and 9 are the thumbs.
+const FINGERS = ["left little finger", "left ring finger", "left middle finger", "left index finger", "right index finger", "right middle finger", "right ring finger", "right little finger", "left thumb", "right thumb"];
+const FINGER_OF = ["0012334456777", "0123344567777", "012334456777", "00123344567"];
+const rowsOf = (layout) => ROWS[layout] ?? ROWS[layout.slice(0, 2)];
+const U = 40; // one key width in SVG units
+
+function boardKeys(layout) {
+  const us = layout === "us" || layout === "usMac", rows = rowsOf(layout), keys = {};
+  const add = (id, label, x, y, w, finger) => (keys[id] = { label, x: x * U, y: y * U, w: w * U, finger });
+  rows.forEach((row, y) => {
+    const left = [0, 1.5, 1.75, us ? 2.25 : 1.25][y], fingers = us && y === 3 ? FINGER_OF[3].slice(1) : FINGER_OF[y];
+    [...row].forEach((c, i) => add(c, c, left + i, y, us && c === "\\" ? 1.5 : 1, +fingers[i]));
+  });
+  add("Backspace", "⌫", 13, 0, 2, 7);
+  add("Tab", "Tab", 0, 1, 1.5, 0);
+  add("Caps", "", 0, 2, 1.75, 0);
+  add("Enter", "Enter", us ? 12.75 : 13.75, 2, us ? 2.25 : 1.25, 7);
+  add("ShiftL", "Shift", 0, 3, us ? 2.25 : 1.25, 0);
+  add("ShiftR", "Shift", 12.25, 3, 2.75, 7);
+  const mac = layout.includes("Mac");
+  add("AltL", mac ? "Option" : "Alt", mac ? 1.25 : 2.5, 4, 1.25, 8);
+  add(" ", "", 3.75, 4, 6.25, 9);
+  add("AltR", mac ? "Option" : us ? "Alt" : "AltGr", mac ? 11.25 : 10, 4, 1.25, 9);
+  return keys;
+}
+
+// The keys to press for one character: the main key first, then the ones to hold.
+function strokes(c, layout, keys) {
+  if (c === "\n") return ["Enter"];
+  const how = LAYOUTS[layout][1][c]?.replace(/, then Space$/, "");
+  let id = c.toLowerCase(), held = c !== id ? ["Shift"] : [];
+  if (how) {
+    const parts = how.match(/^((?:(?:Shift|AltGr|Option)\+)*)(.)$/u);
+    held = parts[1].split("+").filter(Boolean);
+    id = parts[2].toLowerCase();
+  }
+  if (!keys[id]) return null;
+  // Hold Shift and Option with the hand that is not typing the key. AltGr exists only on the right.
+  const other = keys[id].finger < 4 ? "R" : "L";
+  return [id, ...held.map((m) => (m === "AltGr" ? "AltR" : (m === "Shift" ? "Shift" : "Alt") + other))];
+}
+
+function svg(tag, attrs, ...kids) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  node.append(...kids);
+  return node;
+}
+
+function hands(layout) {
+  const keys = boardKeys(layout), centre = (k) => [k.x + k.w / 2, k.y + U / 2];
+  const home = ["a", "s", "d", "f", "j", "k", "l", rowsOf(layout)[2][9]].map((id) => centre(keys[id]));
+  home.push([4.9 * U, 4.5 * U], [8.1 * U, 4.5 * U]);
+  // Where each finger leaves the palm.
+  const root = [[1.9, 5.5], [2.7, 5.1], [3.6, 5.05], [4.45, 5.3], [8.75, 5.3], [9.6, 5.05], [10.5, 5.1], [11.3, 5.5], [3.9, 6.6], [9.3, 6.6]].map(([x, y]) => [x * U, y * U]);
+  const finger = (i, [x, y], cls) => svg("path", { d: `M${root[i]} L${x},${y + 5}`, class: cls, "stroke-width": i > 7 ? 27 : i % 7 ? 24 : 21 });
+  const palm = (x) => svg("rect", { x: x * U, y: 5.05 * U, width: 3.3 * U, height: 2.2 * U, rx: 38, class: "palm" });
+
+  const caps = {};
+  const board = svg("g", {}, ...Object.entries(keys).map(([id, k]) => {
+    const [x, y] = centre(k);
+    const g = svg("g", { class: "cap" }, svg("rect", { x: k.x + 2, y: k.y + 2, width: k.w - 4, height: U - 4, rx: 5 }), svg("text", { x, y: y + 5 }, k.label.length === 1 && k.label !== "ß" ? k.label.toUpperCase() : k.label));
+    if (id === "f" || id === "j") g.append(svg("path", { d: `M${x - 5},${y + 12} h10`, class: "bump" }));
+    return (caps[id] = g);
+  }));
+  const rest = svg("g", { class: "rest" }), active = svg("g", { class: "active" });
+  const node = svg("svg", { viewBox: `0 0 ${15 * U} ${6.9 * U}`, class: "hands", "aria-hidden": "true" }, board, rest, active);
+  return {
+    node,
+    show(c) {
+      const press = strokes(c, layout, keys) ?? [];
+      for (const [id, g] of Object.entries(caps)) g.classList.toggle("press", press.includes(id));
+      const target = new Map(press.map((id) => [id === " " ? 9 : keys[id].finger, id === " " ? home[9] : centre(keys[id])]));
+      rest.replaceChildren(palm(1.55), palm(8.35), ...home.map((at, i) => (target.has(i) ? "" : finger(i, at, "finger"))));
+      active.replaceChildren(...[...target].map(([i, at]) => finger(i, at, "finger")));
+      return press.map((id) => FINGERS[keys[id].finger]);
+    },
+  };
+}
+
+// Chromium browsers can tell which layout is in use, others need the menu.
+async function detectLayout() {
+  if (store.layout) return;
+  const map = await navigator.keyboard?.getLayoutMap?.().catch(() => null);
+  const key = map?.get("BracketLeft"), mac = /Mac/.test(navigator.platform);
+  const found = key === "ü" ? (mac ? "deMac" : "deWin") : key === "ő" && !mac ? "huWin" : key === "[" && map.get("KeyY") === "y" ? (!mac ? "us" : map.get("Backquote") === "§" ? "usMacIso" : "usMac") : "";
+  if (!found || store.layout) return;
+  store.layout = $("layout").value = found;
+  save();
+}
+
+// ---------- what you know ----------
+const PAUSE = 1500;
+const helpMode = () => (store.hands === false ? "off" : store.hands === true || !store.hands ? "fade" : store.hands);
+function count(table, key, miss, ms) {
+  const r = table[key] ??= { n: 0, miss: 0, ms: 0, timed: 0 };
+  // Halve old counts now and then, so recent typing weighs more.
+  if (r.n >= 60) for (const k in r) r[k] /= 2;
+  r.n++; if (miss) r.miss++;
+  if (ms) { r.ms += ms; r.timed++; }
+}
+// Your usual time per key: the middle value over all keys typed often enough.
+function usual() {
+  const t = Object.values(store.chars).filter((r) => r.timed >= 5).map((r) => r.ms / r.timed).sort((a, b) => a - b);
+  return t.length ? t[t.length >> 1] : 400;
+}
+// 0 is solid. Errors weigh more than slowness, and barely tried keys sit in between.
+function weak(r, normal) {
+  if (!r || r.n < 5) return 0.5;
+  return 4 * r.miss / r.n + (r.timed ? Math.min(2, Math.max(0, r.ms / r.timed / normal - 1.2)) : 0);
+}
+function knows(c) {
+  const r = store.chars[c];
+  return !!r && r.n >= 15 && r.miss / r.n <= 0.08 && r.ms / Math.max(r.timed, 1) < 1000;
+}
+
 // ---------- typing ----------
-function typing(text, finished) {
+function typing(text, finished, test = false) {
   const pre = el("pre", { id: "copy" });
   const spans = [...text].map((c) => el("span", { textContent: c === "\n" ? "\n" : c }));
   pre.append(...spans);
@@ -166,8 +302,14 @@ function typing(text, finished) {
   const hint = el("div", { id: "hint", className: "dim" });
   const live = el("div", { className: "dim" });
   const out = el("div", { className: "out" });
-  main.append(el("div", { className: "box" }, pre, input), el("div", { className: "row" }, live, hint), out);
-  let pos = 0, typed = 0, slips = 0, start = 0, last = 0, wrong = false, over = false;
+  const guide = store.layout && helpMode() !== "off" && !test ? hands(store.layout) : null;
+  let timer = 0;
+  const dock = el("div", { className: "dock" }, el("div", { className: "row" }, live, hint));
+  if (guide) dock.append(guide.node);
+  else if (!store.layout && !test) dock.append(el("p", { className: "dim", textContent: "Choose your keyboard layout on the left to see which finger to use." }));
+  pre.classList.toggle("guided", !!guide);
+  main.append(el("div", { className: "box" }, pre, input), dock, out);
+  let pos = 0, typed = 0, slips = 0, start = 0, last = 0, wrong = false, over = false, lineStart = true;
 
   function show() {
     spans.forEach((s, i) => s.classList.toggle("now", i === pos));
@@ -177,10 +319,22 @@ function typing(text, finished) {
       spans[pos].classList.toggle("wrong", wrong);
       spans[pos].scrollIntoView({ block: "nearest", inline: "nearest" });
     }
-    const c = text[pos], how = c === "\n" ? "Enter" : LAYOUTS[store.layout]?.[1][c];
-    hint.replaceChildren(...(how ? [el("kbd", { textContent: c === "\n" ? "↵" : c }), ` ${how}`] : []));
-    const min = (last - start) / 6e4;
-    live.textContent = typed ? `${min > 0 ? Math.round(typed / 5 / min) : 0} WPM, ${Math.round(100 * (typed - slips) / typed)}% accurate` : "Start typing. Indentation is filled in for you.";
+    const c = text[pos];
+    clearTimeout(timer);
+    // Known keys get no help at first. It appears after a slip or a pause.
+    const now = c !== undefined && !test && (wrong || helpMode() === "always" || !knows(c));
+    help(now ? c : "");
+    if (!now && !test && c !== undefined && helpMode() === "fade") timer = setTimeout(() => help(c), PAUSE);
+    live.textContent = typed ? `${Math.round(100 * (typed - slips) / typed)}% accurate` : "Start typing. Indentation is filled in for you.";
+  }
+  function help(c) {
+    const how = c === "\n" ? "Enter" : LAYOUTS[store.layout]?.[1][c];
+    const fingers = guide?.show(c) ?? [];
+    if (fingers.length) {
+      const held = fingers.slice(1).map((f) => `, hold with your ${f}`).join("");
+      const name = c === "\n" ? "Enter" : c === " " ? "Space" : c;
+      hint.replaceChildren(el("kbd", { textContent: name }), ` ${how && c !== "\n" ? how + ": " : ""}${fingers[0]}${held}`);
+    } else hint.replaceChildren(...(how ? [el("kbd", { textContent: c === "\n" ? "↵" : c }), ` ${how}`] : []));
   }
   function press(c) {
     if (over) return;
@@ -190,17 +344,19 @@ function typing(text, finished) {
       if (!wrong) { wrong = true; slips++; spans[pos].classList.add("slip"); }
       return show();
     }
-    const rec = store.chars[want] ??= { n: 0, miss: 0, ms: 0, timed: 0 };
-    rec.n++; if (wrong) rec.miss++;
-    if (last && now - last < 3000) { rec.ms += now - last; rec.timed++; }
+    const gap = last && !wrong && now - last < 3000 ? now - last : 0;
+    count(store.chars, want, wrong, gap);
+    if (pos && want !== "\n" && text[pos - 1] !== "\n" && !lineStart) count(store.pairs, text[pos - 1] + want, wrong, gap);
+    lineStart = false;
     typed++; last = now; wrong = false;
     spans[pos++].classList.add("done");
     // After Enter, jump over blank lines and the indentation of the next line.
+    if (want === "\n") lineStart = true;
     if (want === "\n") while (/[ \n]/.test(text[pos] ?? "x")) spans[pos++].classList.add("done");
     if (pos >= text.length) { over = true; input.disabled = true; }
     show();
     if (over) {
-      live.textContent = "";
+      dock.remove();
       const min = Math.max(now - start, 1) / 6e4;
       save();
       out.append(...finished({ wpm: Math.round(typed / 5 / min), acc: Math.floor(100 * (typed - slips) / typed) }));
@@ -374,27 +530,71 @@ function read(s) {
     el("p", { textContent: r.ask }), el("label", { htmlFor: "note", textContent: "Your answer, in your own words" }), note, el("div", { className: "row" }, check), out);
 }
 
-// ---------- symbols ----------
-const isSymbol = (c) => /[^\w\s.,]|_/.test(c);
-function weakness(c) {
-  const r = store.chars[c];
-  if (!r) return 0.15; // unseen symbols still turn up now and then
-  return (r.miss + 0.3) / (r.n + 2) + Math.min(r.timed ? r.ms / r.timed : 600, 2000) / 4000;
+// ---------- typing practice ----------
+const ROUNDS = 5, FAST_ENOUGH = 98;
+const LINES = [...new Set([...FRAGMENTS, ...snippets.flatMap((s) => plain(s.code).split("\n").map((l) => l.trim()))])].filter((l) => l.length >= 5 && l.length <= 60);
+const today = () => new Date().toLocaleDateString("sv");
+const shown = (k) => k.replaceAll(" ", "␣");
+let session = null;
+
+const shuffle = (list) => list.map((x) => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(([, x]) => x);
+function parts(line) { return [...line].flatMap((c, i) => (i ? [c, line.slice(i - 1, i + 1)] : [c])).filter((k) => k !== " "); }
+function weakest() {
+  const normal = usual(), pool = new Set(LINES.flatMap(parts));
+  return [...pool].map((k) => [k, k.length > 1 ? store.pairs[k] : store.chars[k]])
+    // A pair needs some evidence first, single keys are tried out early.
+    .filter(([k, r]) => k.length === 1 || r?.n >= 5)
+    .map(([k, r]) => [k, r, weak(r, normal)]).filter(([, , w]) => w > 0.15).sort((a, b) => b[2] - a[2]);
 }
-function symbols() {
+
+// One line per target, so the hard keys come mixed and inside real code.
+function weakLines() {
+  const targets = shuffle(weakest().slice(0, 8)).slice(0, 5).map(([k]) => k), lines = [];
+  for (const k of targets) {
+    const line = shuffle(LINES.filter((l) => l.includes(k) && !session.used.has(l) && !lines.includes(l)))[0];
+    if (line) lines.push(line);
+  }
+  for (const l of shuffle(LINES)) if (lines.length < 5 && !lines.includes(l) && !session.used.has(l)) lines.push(l);
+  return { lines, targets };
+}
+
+function practice() {
+  // The first round of the day measures what stuck. It comes before any warm-up and without help.
+  session = { round: store.checks.at(-1)?.d === today() ? 1 : 0, used: new Set(), results: [] };
+  round();
+}
+
+function round() {
   current = null; drawList();
-  const score = (f) => { const cs = [...f].filter(isSymbol); return cs.reduce((a, c) => a + weakness(c), 0) / Math.max(cs.length, 1) + Math.random() * 0.12; };
-  const picks = FRAGMENTS.map((f) => [score(f), f]).sort((a, b) => b[0] - a[0]).slice(0, 12).map(([, f]) => f);
-  const lines = [];
-  for (let i = 0; i < 12; i += 3) lines.push(picks.slice(i, i + 3).join(" "));
-  main.replaceChildren(el("h2", { textContent: "Symbols" }), el("p", { textContent: "Short code pieces, picked from the symbols you miss or hesitate on most." }), el("div", { className: "row" }));
-  typing(lines.join("\n"), (r) => [el("p", { className: r.acc >= TARGET ? "good" : "bad", textContent: `${r.wpm} WPM, ${r.acc}% accurate` }), el("button", { className: "main", textContent: "New round", onclick: symbols }), weakTable()]);
+  const test = session.round === 0;
+  const { lines, targets } = test ? { lines: shuffle(LINES).slice(0, 6), targets: [] } : weakLines();
+  lines.forEach((l) => session.used.add(l));
+  main.replaceChildren(el("h2", { textContent: "Typing practice" }),
+    el("p", {}, `Round ${session.round + 1} of ${ROUNDS}. `, ...(test ? ["Today's check: no help, just type at a pace you can control."]
+      : targets.length ? ["Working on ", ...targets.flatMap((k) => [el("kbd", { textContent: shown(k) }), " "])] : ["Mixed code."])),
+    el("p", { className: "dim", textContent: "Keep your eyes on the screen. If you're lost, wait a moment and the finger will show up." }));
+  if (test || helpMode() === "off") main.lastChild.textContent = "Keep your eyes on the screen, not on your hands.";
+  typing(lines.join("\n"), (r) => {
+    if (test) store.checks = [...store.checks, { d: today(), ...r }].slice(-60);
+    save();
+    session.round++;
+    const tip = r.acc >= FAST_ENOUGH ? "Clean. Push the pace a little in the next round." : r.acc >= TARGET ? "Good. Keep this pace." : "Slow down until almost every key is right. Speed follows.";
+    const more = session.round < ROUNDS;
+    return [el("p", { className: r.acc >= TARGET ? "good" : "bad", textContent: `${r.wpm} WPM, ${r.acc}% accurate` }), el("p", { textContent: more ? tip : "That's enough for this session. Come back tomorrow: short daily practice beats one long session." }),
+      el("div", { className: "row" }, ...(more ? [el("button", { className: "main", textContent: "Next round", onclick: round })]
+        : [el("button", { className: "main", textContent: "Go to coding", onclick: next }), el("button", { textContent: "Another session", onclick: practice })])),
+      ...(more ? [] : [progress()]), weakTable()];
+  }, test);
+}
+
+const table = (title, head, rows) => el("div", {}, el("h3", { style: "margin-left:0", textContent: title }), el("table", {}, el("tr", {}, ...head.map((t) => el("th", { textContent: t }))),
+  ...rows.map((r) => el("tr", {}, ...r.map((t) => el("td", { textContent: t }))))));
+function progress() {
+  return store.checks.length ? table("Your daily checks", ["Day", "Speed", "Accuracy"], store.checks.slice(-7).reverse().map((c) => [c.d, `${c.wpm} WPM`, `${c.acc}%`])) : "";
 }
 function weakTable() {
-  const rows = Object.entries(store.chars).filter(([c, r]) => isSymbol(c) && r.n >= 3).sort((a, b) => weakness(b[0]) - weakness(a[0])).slice(0, 8);
-  if (!rows.length) return el("span");
-  return el("div", {}, el("h3", { style: "margin-left:0", textContent: "Your weakest symbols" }), el("table", {}, el("tr", {}, ...["Symbol", "Missed", "Average time", "Keys"].map((t) => el("th", { textContent: t }))),
-    ...rows.map(([c, r]) => el("tr", {}, ...[c, `${Math.round(100 * r.miss / r.n)}%`, r.timed ? `${Math.round(r.ms / r.timed)} ms` : "", LAYOUTS[store.layout]?.[1][c] ?? ""].map((t) => el("td", { textContent: t }))))));
+  const rows = weakest().filter(([, r]) => r?.n >= 5).slice(0, 8);
+  return rows.length ? table("Your weakest keys and pairs", ["Keys", "Missed", "Average time"], rows.map(([k, r]) => [shown(k), `${Math.round(100 * r.miss / r.n)}%`, r.timed ? `${Math.round(r.ms / r.timed)} ms` : ""])) : "";
 }
 
 const finished = (s) => stagesOf(s).every(([k]) => stat(s.id)[k]);
@@ -409,15 +609,17 @@ function next() {
   const s = due ?? started ?? basics ?? topics[0]?.find((x) => !finished(x));
   if (s) return open(s);
   current = null; drawList();
-  main.replaceChildren(el("h2", { textContent: "Nothing due" }), el("p", { textContent: "You've finished every snippet. Practise symbols, or pick any snippet to repeat it." }), weakTable());
+  main.replaceChildren(el("h2", { textContent: "Nothing due" }), el("p", { textContent: "You've finished every snippet. Do some typing practice, or pick any snippet to repeat it." }), weakTable());
 }
 
 $("layout").append(...Object.entries(LAYOUTS).map(([k, [name]]) => el("option", { value: k, textContent: name })));
 $("layout").value = store.layout;
-$("layout").onchange = (e) => { store.layout = e.target.value; save(); current ? open(current, stage) : symbols(); };
+$("layout").onchange = (e) => { store.layout = e.target.value; save(); if (current) open(current, stage); else if ($("catch")) round(); };
+$("hands").value = helpMode();
+$("hands").onchange = (e) => { store.hands = e.target.value; save(); if ($("catch")) current ? open(current, stage) : round(); };
 $("next").onclick = next;
-$("symbols").onclick = symbols;
-next();
+$("practice").onclick = practice;
+detectLayout().finally(next);
 </script>
 </body>
 </html>

@@ -19,7 +19,7 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
-The page opens at http://127.0.0.1:8765. Choose your keyboard layout first to see how to type each symbol.
+The page opens at http://127.0.0.1:8765. Choose your keyboard first, so the app can show how to type each symbol. If you use a Mac set to US and its Enter key is taller than it is wide, choose **US, Mac (tall Enter)**: `` ` `` and `\` sit in different places there.
 
 ## How it works
 
@@ -33,7 +33,11 @@ All but one of the systems lessons end with **Read real code**: you answer a que
 
 If you pass **From memory** without looking, the earlier steps are ticked off too.
 
-**Next up** opens a due review, then whatever you've started, then the basics. After that it mixes the topics. **Symbols** drills the symbols you miss or hesitate on most.
+**Next up** opens a due review, then whatever you've started, then the basics. After that it mixes the topics.
+
+**Typing** is a short daily session of five rounds. The first round of the day is a check without help, so you see what stuck. The other rounds work on the keys and key pairs you miss or hesitate on, inside real code.
+
+The **finger guide** shows which finger to use, and which one holds Shift. By default it helps with keys you don't know yet, and after that only when you slip or pause. [LEARN.md](LEARN.md) explains why.
 
 Progress is saved in your browser, so keep to the same browser and port.
 
