@@ -33,7 +33,7 @@ Two studies on AI are worth knowing:
 
 | When | What |
 |---|---|
-| Daily, 20 minutes | 5 minutes of Symbols, then **Next up** |
+| Daily, 20 minutes | **Next up**: the 3-round typing warm-up, then the lessons. A speed test once a week |
 | Weekend, 60 to 90 minutes | One step of the project below |
 
 Already know a topic? Go straight to **From memory**. If you pass without looking, the earlier steps are ticked off too.

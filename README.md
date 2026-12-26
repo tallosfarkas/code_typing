@@ -19,13 +19,24 @@ python -m pip install -r requirements.txt
 python app.py
 ```
 
-The page opens at http://127.0.0.1:8765. Choose your keyboard layout first to see how to type each symbol.
+The page opens at http://127.0.0.1:8765. Choose your keyboard layout first. An on-screen keyboard then shows which key and finger comes next, so you don't need to look down. For a US layout on a Hungarian or German keyboard, choose **US on an ISO keyboard**.
 
 ## How it works
 
+### Touch typing
+
+Each day, **Next up** starts with a warm-up of three short rounds: Python words, symbols, and a few lines of real code. The words and symbols are picked from the keys you miss or hesitate on most. You can skip it for the day.
+
+- **Finger guide**: the next key lights up, with Shift or AltGr/Option where needed. Keys are coloured by finger, and F and J are marked. Turn it off under the layout menu once you no longer need it.
+- **Strict typing** (on by default): a wrong key stays wrong and you carry on, as in a real typing test, and WPM counts only correct keys. To pass, you also need a steady rhythm: no more than 3 pauses of over 2 seconds in the middle of a line. With it off, you must press the right key before you can move on.
+- **Speed test**: 1 or 3 minutes of real Python, against a WPM goal you set.
+- **Progress**: your streak, minutes today against your daily goal, your level, daily WPM and accuracy charts, and a keyboard heat map of where you miss.
+
+### Python
+
 Basics lessons start with **Learn**: a short explanation, then a small program whose output you work out in your head. After that, every lesson and snippet has the same three stages:
 
-1. **Copy**: type the code as shown. You need 95% accuracy to pass. A wrong key must be corrected before you move on, and counts once.
+1. **Copy**: type the code as shown. You need 95% accuracy to pass, and with strict typing a steady rhythm.
 2. **Fill in**: type the missing parts. Any answer that passes the tests counts.
 3. **From memory**: write the whole function. It comes back for review after 1, 3, 7, 14 and 30 days.
 
@@ -33,7 +44,7 @@ All but one of the systems lessons end with **Read real code**: you answer a que
 
 If you pass **From memory** without looking, the earlier steps are ticked off too.
 
-**Next up** opens a due review, then whatever you've started, then the basics. After that it mixes the topics. **Symbols** drills the symbols you miss or hesitate on most.
+**Next up** opens a due review, then whatever you've started, then the basics. After that it mixes the topics. **Symbols** drills the symbols you miss or hesitate on most, whenever you like.
 
 Your progress is saved after every keystroke and answer, to `progress.json` in this folder (Git ignores it). Back that file up to keep your progress, or copy it to another computer. If you open the app in a different browser, it still picks up where you left off.
 
